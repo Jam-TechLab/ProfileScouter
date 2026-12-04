@@ -190,11 +190,11 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                                     pendingDirection = direction.ordinal
                                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) capture()
                                     else permission.launch(Manifest.permission.CAMERA)
-                                }) { Text(if (photos[direction.ordinal].isEmpty()) "${direction.label}を撮影" else "${direction.label}を撮り直す") }
+                                }) { Text(if (photos[direction.ordinal].isEmpty()) "この向きで撮影" else "撮り直す") }
                             }
                         }
                     }
-                    if (personId == null) Text("撮影はカメラアプリで行います。必要に応じてインカメラへ切り替えてください。左右は本人を基準にしています。",
+                    if (personId == null) Text("撮影はカメラアプリで行います。必要に応じてインカメラへ切り替えてください。向く方向は自分を基準にしてください。写真上の左右は鏡像処理で変わることがあります。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state is RegistrationState.Failed) ScouterNotice(state.message +
                         if (state.uncertain) "\nPC側で登録済みの可能性があります。再送する前に登録状況を確認してください。" else "", isError = true)

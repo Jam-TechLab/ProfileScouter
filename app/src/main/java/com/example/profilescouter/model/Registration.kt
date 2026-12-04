@@ -5,8 +5,8 @@ package com.example.profilescouter.model
 
 internal enum class FaceDirection(val field: String, val label: String, val guide: String) {
     FRONT("photo_front", "正面", "顔を正面に向けて撮影してください"),
-    LEFT("photo_left", "左側面", "本人の左側面が見えるように顔を向けてください"),
-    RIGHT("photo_right", "右側面", "本人の右側面が見えるように顔を向けてください")
+    LEFT("photo_left", "顔を右に向ける（左側面）", "スマホを正面に置き、自分の右へ顔を向けます。左頬がカメラに見える向きです。"),
+    RIGHT("photo_right", "顔を左に向ける（右側面）", "スマホを正面に置き、自分の左へ顔を向けます。右頬がカメラに見える向きです。")
 }
 
 internal fun validateRegistration(name: String, department: String, description: String) {
