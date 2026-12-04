@@ -30,6 +30,7 @@ private fun conversationTime(ms: Long) = DateFormat.getDateTimeInstance(DateForm
 
 @Composable
 internal fun ConversationScreen(model: ConversationViewModel) {
+    LaunchedEffect(Unit) { model.refreshEncounters() }
     var person by remember { mutableStateOf<Encounter?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var resendId by remember { mutableStateOf<String?>(null) }
@@ -40,6 +41,9 @@ internal fun ConversationScreen(model: ConversationViewModel) {
         else "この人物の共有履歴です。別の端末が追加した会話も表示します。") {
         if (person == null) {
             Text("会った人", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { model.refreshEncounters() }, enabled = !model.peopleLoading) { Text("一覧を更新") }
+            if (model.peopleLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            model.peopleError?.let { ScouterNotice(it) }
             if (model.encounters.isNotEmpty()) Text("顔写真は、カメラで人物を認識したときに保存されます。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (model.avatarErrors.isNotEmpty()) ScouterNotice(

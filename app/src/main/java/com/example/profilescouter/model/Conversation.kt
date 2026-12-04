@@ -7,6 +7,8 @@ package com.example.profilescouter.model
 internal data class Encounter(val personId: Long, val name: String, val server: String, val lastSeen: Long) {
     val key: String get() = "$server|$personId"
 }
+internal fun uniqueEncounters(people: List<Encounter>): List<Encounter> =
+    people.sortedByDescending { it.lastSeen }.distinctBy { it.personId }
 internal data class PendingConversation(val id: String, val personId: Long, val name: String,
     val server: String, val startedAt: Long, val endedAt: Long, val error: String? = null,
     val awaitingResult: Boolean = false)

@@ -17,6 +17,7 @@ import java.util.UUID
 
 internal class AudioNotSentException(cause: IOException) : IOException(
     "音声送信前にPCへ接続できませんでした。PCのIP・ポート、同じネットワークか、サーバーの起動状態を確認してください。詳細：${cause.message}", cause)
+internal class RegisteredPersonMissingException : IllegalStateException("この人物は現在のDBに登録されていません")
 
 internal class ConversationClient(server: String) {
     private val base = normalizeServerUrl(server)
@@ -51,6 +52,11 @@ internal class ConversationClient(server: String) {
                 check(total < chars.size) { "会話履歴の応答が大きすぎます" }
                 String(chars, 0, total)
             }.orEmpty()
+            if (code == 404 && write == null && path.startsWith("/persons/") &&
+                path.substringBefore('?').endsWith("/conversations") &&
+                runCatching { JSONObject(result).optString("detail") }.getOrNull() == "Registered person not found") {
+                throw RegisteredPersonMissingException()
+            }
             check(code in 200..299) { "HTTP $code：${result.take(300)}" }
             return JSONObject(result)
         } catch (error: IOException) {
@@ -74,10 +80,11 @@ internal class ConversationClient(server: String) {
             entry.startedAt == pending.startedAt && entry.endedAt == pending.endedAt) { "音声と応答の対象が一致しません" }
         return entry
     }
-    fun history(personId: Long, before: String? = null): ConversationPage {
+    fun history(personId: Long, before: String? = null, limit: Int = 50): ConversationPage {
         require(personId > 0)
+        require(limit in 1..100)
         if (before != null) require(UUID.fromString(before).toString() == before)
-        val json = request("/persons/$personId/conversations?limit=50" + (before?.let { "&before=$it" } ?: ""))
+        val json = request("/persons/$personId/conversations?limit=$limit" + (before?.let { "&before=$it" } ?: ""))
         require(json.getLong("person_id") == personId) { "履歴の人物IDが一致しません" }
         val array = json.getJSONArray("conversations")
         val entries = (0 until array.length()).map { parseConversation(array.getJSONObject(it)) }

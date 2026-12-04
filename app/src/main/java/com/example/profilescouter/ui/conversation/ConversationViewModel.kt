@@ -6,6 +6,7 @@ package com.example.profilescouter.ui.conversation
 import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.data.conversation.AudioNotSentException
 import com.example.profilescouter.data.conversation.ConversationRepository
+import com.example.profilescouter.data.conversation.RegisteredPersonMissingException
 import com.example.profilescouter.model.ConversationEntry
 import com.example.profilescouter.model.ConversationPolicy
 import com.example.profilescouter.model.Encounter
@@ -13,6 +14,7 @@ import com.example.profilescouter.model.PendingConversation
 import com.example.profilescouter.model.PersonProfile
 import com.example.profilescouter.model.RecordingDecision
 import com.example.profilescouter.model.registeredPersonId
+import com.example.profilescouter.model.uniqueEncounters
 
 import android.Manifest
 import android.app.Application
@@ -47,7 +49,11 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     var lastRecording by mutableStateOf(""); private set
     var graceSeconds by mutableIntStateOf(preferences.getInt("grace_v2", 30)); private set
     var maxMinutes by mutableIntStateOf(preferences.getInt("max", 5)); private set
-    val encounters = mutableStateListOf<Encounter>().apply { addAll(repository.encounters()) }
+    val encounters = mutableStateListOf<Encounter>().apply { addAll(uniqueEncounters(repository.encounters())) }
+    var peopleLoading by mutableStateOf(false); private set
+    var peopleError by mutableStateOf<String?>(null); private set
+    private var peopleJob: Job? = null
+    private var peopleServer = ""
     val pending = mutableStateListOf<PendingConversation>().apply { addAll(repository.pending()) }
     val latestSummaries = mutableStateMapOf<String, ConversationEntry>()
     var historyEntries by mutableStateOf<List<ConversationEntry>>(emptyList()); private set
@@ -64,6 +70,7 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     private var active: PendingConversation? = null
     private var activeElapsed = 0L
     private var serverForObservation = ""
+    private fun configuredServer() = normalizeServerUrl(connectionPreferences.getString("base_url", "").orEmpty())
 
     init {
         // A retry is user initiated after app restart: never upload old audio silently.
@@ -130,8 +137,9 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
         var dirty = false
         known.forEach { profile ->
             val id = registeredPersonId(profile.userId)!!
-            val index = encounters.indexOfFirst { it.server == normalized && it.personId == id }
-            if (index < 0 || wall - encounters[index].lastSeen >= 10_000 || encounters[index].name != profile.displayName) {
+            val index = encounters.indexOfFirst { it.personId == id }
+            if (index < 0 || wall - encounters[index].lastSeen >= 10_000 || encounters[index].name != profile.displayName ||
+                encounters[index].server != normalized) {
                 val encounter = Encounter(id, profile.displayName, normalized, wall)
                 if (index >= 0) encounters[index] = encounter else encounters.add(encounter)
                 dirty = true
@@ -317,9 +325,7 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     fun loadHistory(person: Encounter, more: Boolean = false) {
         if (more && historyLoading) return
         historyJob?.cancel()
-        val server = runCatching {
-            normalizeServerUrl(connectionPreferences.getString("base_url", "").orEmpty())
-        }.getOrElse {
+        val server = runCatching { configuredServer() }.getOrElse {
             historyEntries = emptyList(); historyNext = null; historyFetchedAt = null
             historyFromCache = false; historyKey = null; historyServer = ""; historyLoading = false
             historyError = "「PCに接続」でPCのアドレスを設定してください"
@@ -345,11 +351,59 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
                     historyFetchedAt = page.fetchedAt; historyFromCache = false
                 }
             } catch (error: CancellationException) { throw error }
+            catch (_: RegisteredPersonMissingException) {
+                if (historyKey == key && runCatching { configuredServer() }.getOrNull() == server) {
+                    removeMissingPeople(server, setOf(person.personId))
+                }
+            }
             catch (error: Exception) { if (historyKey == key) {
                 historyError = error.message ?: "履歴を取得できませんでした"
                 historyFromCache = historyFetchedAt != null
             } }
             finally { if (isActive && historyKey == key) historyLoading = false }
+        }
+    }
+
+    fun refreshEncounters() {
+        peopleError = null
+        val server = runCatching { configuredServer() }
+            .getOrElse { peopleError = "「PCに接続」でアドレスを設定すると、DBと一覧を照合できます。"; return }
+        if (peopleJob?.isActive == true && peopleServer == server) return
+        peopleJob?.cancel()
+        peopleServer = server
+        peopleLoading = true
+        val people = uniqueEncounters(encounters.toList())
+        peopleJob = viewModelScope.launch {
+            val missing = mutableSetOf<Long>()
+            try {
+                for (person in people) {
+                    if (!repository.personExists(server, person.personId)) missing += person.personId
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { peopleError = "DBを確認できませんでした。確認できていない人物の記録は残しています。" }
+            finally {
+                if (isActive) {
+                    if (missing.isNotEmpty() && runCatching { configuredServer() }.getOrNull() == server)
+                        removeMissingPeople(server, missing)
+                    peopleLoading = false
+                }
+            }
+        }
+    }
+
+    private suspend fun removeMissingPeople(server: String, ids: Set<Long>) {
+        val removed = encounters.filter { it.personId in ids }
+        encounters.removeAll { it.personId in ids }
+        latestSummaries.keys.removeAll { key -> ids.any { key == "$server|$it" } }
+        if (ids.any { historyKey == "$server|$it" }) {
+            historyKey = null; historyEntries = emptyList(); historyNext = null; historyFetchedAt = null
+            historyFromCache = false; historyLoading = false
+            historyError = "この人物はDBから削除されています。人物一覧を更新しました。"
+        }
+        persist()
+        withContext(Dispatchers.IO) {
+            removed.forEach { runCatching { repository.removePersonCache(it.server, it.personId) } }
+            ids.forEach { runCatching { repository.removePersonCache(server, it) } }
         }
     }
 

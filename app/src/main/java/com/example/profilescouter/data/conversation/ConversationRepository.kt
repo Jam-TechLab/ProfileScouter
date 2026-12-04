@@ -44,6 +44,14 @@ internal class ConversationRepository(private val directory: File) {
     suspend fun cachedHistory(server: String, personId: Long) = withContext(Dispatchers.IO) {
         readHistory(server, personId)
     }
+    suspend fun personExists(server: String, personId: Long) = withContext(Dispatchers.IO) {
+        try { ConversationClient(server).history(personId, limit = 1); true }
+        catch (_: RegisteredPersonMissingException) { false }
+    }
+    fun removePersonCache(server: String, personId: Long) = synchronized(historyLock) {
+        personFile(server, personId, "history", "json").delete()
+        avatar(server, personId).delete()
+    }
     fun findResult(item: PendingConversation): ConversationEntry? {
         val entry = ConversationClient(item.server).findResult(item)
         if (entry != null) runCatching { rememberResult(item, entry) }

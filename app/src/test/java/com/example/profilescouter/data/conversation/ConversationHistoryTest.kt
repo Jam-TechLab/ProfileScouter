@@ -4,6 +4,7 @@
 package com.example.profilescouter.data.conversation
 
 import com.example.profilescouter.model.Encounter
+import com.example.profilescouter.model.uniqueEncounters
 import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -97,7 +98,51 @@ class ConversationHistoryTest {
         }
     }
 
-    private fun server(pages: List<JSONObject>, block: suspend (String, () -> Unit) -> Unit) = runBlocking {
+    @Test fun sameIdIsMergedAcrossOldAddressesButSameNamesAreNotMerged() {
+        val old = Encounter(7, "同じ名前", "http://old-pc:8000", 1000)
+        val latest = old.copy(server = "http://current-pc:8000", lastSeen = 2000)
+        val another = latest.copy(personId = 8, lastSeen = 3000)
+        assertEquals(listOf(another, latest), uniqueEncounters(listOf(old, latest, another)))
+    }
+
+    @Test fun emptyConversationHistoryStillMeansThePersonExists() {
+        server(listOf(page(emptyList()))) { base, _ ->
+            assertTrue(ConversationRepository(files.newFolder()).personExists(base, 7))
+        }
+    }
+
+    @Test fun existenceCheckDoesNotReplaceTheCachedHistoryWithOneRecord() {
+        val first = entry(3000)
+        val second = entry(2000)
+        server(listOf(page(listOf(first, second)), page(listOf(first)))) { base, _ ->
+            val repository = ConversationRepository(files.newFolder())
+            val cached = repository.history(base, 7, null)
+            assertTrue(repository.personExists(base, 7))
+            assertEquals(cached, repository.cachedHistory(base, 7))
+        }
+    }
+
+    @Test fun onlyExplicitMissingPersonResponseMeansThePersonWasDeleted() {
+        server(listOf(JSONObject().put("detail", "Registered person not found")), status = 404) { base, _ ->
+            assertFalse(ConversationRepository(files.newFolder()).personExists(base, 7))
+        }
+    }
+
+    @Test fun missingEndpointDoesNotMeanThePersonWasDeleted() {
+        server(listOf(JSONObject().put("detail", "Not Found")), status = 404) { base, _ ->
+            try { ConversationRepository(files.newFolder()).personExists(base, 7); fail("Unknown route treated as a person") }
+            catch (error: IllegalStateException) { assertFalse(error is RegisteredPersonMissingException) }
+        }
+    }
+
+    @Test fun serverFailureDoesNotMeanThePersonWasDeleted() {
+        server(listOf(JSONObject().put("detail", "Database unavailable")), status = 503) { base, _ ->
+            try { ConversationRepository(files.newFolder()).personExists(base, 7); fail("Server failure treated as a person") }
+            catch (error: IllegalStateException) { assertFalse(error is RegisteredPersonMissingException) }
+        }
+    }
+
+    private fun server(pages: List<JSONObject>, status: Int = 200, block: suspend (String, () -> Unit) -> Unit) = runBlocking {
         val server = ServerSocket(0).apply { soTimeout = 5000 }
         val executor = Executors.newSingleThreadExecutor()
         val serving = executor.submit {
@@ -109,7 +154,7 @@ class ConversationHistoryTest {
                     while (!reader.readLine().isNullOrEmpty()) { }
                     val bytes = page.toString().toByteArray(Charsets.UTF_8)
                     socket.getOutputStream().apply {
-                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write("HTTP/1.1 $status Result\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                         write(bytes); flush()
                     }
                 }
