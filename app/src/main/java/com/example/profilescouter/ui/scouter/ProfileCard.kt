@@ -33,43 +33,58 @@ internal data class ProfileCardStyle(val surface: Int, val onSurface: Int, val s
 
 internal class ProfileCardRenderer(private val style: ProfileCardStyle) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cache = LruCache<ProfileCardContent, List<StaticLayout>>(32)
+    private data class CardLayout(val lines: List<Pair<Float, StaticLayout>>, val height: Float,
+        val footerY: Float?)
+    private val cache = LruCache<Pair<ProfileCardContent, Boolean>, CardLayout>(32)
     private fun layout(text: String, size: Float, bold: Boolean = false, lines: Int = 1,
         color: Int = Color.WHITE): StaticLayout {
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             textSize = size
-            typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
         }
         return StaticLayout.Builder.obtain(text, 0, text.length, textPaint, 288)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
+            .setLineSpacing(size * 0.2f, 1f)
             .setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
     }
 
+    private fun cardLayout(content: ProfileCardContent, diagnostics: Boolean): CardLayout {
+        val key = content to diagnostics
+        cache[key]?.let { return it }
+        val lines = mutableListOf<Pair<Float, StaticLayout>>()
+        var top = 16f
+        fun add(text: String, size: Float, color: Int, bold: Boolean = false, maxLines: Int = 1) {
+            if (text.isBlank()) return
+            val line = layout(text, size, bold, maxLines, color)
+            lines += top to line
+            top += line.height + 8f
+        }
+        if (diagnostics) add(content.badge, style.labelSize, style.accent)
+        add(content.name, style.nameSize, style.onSurface, bold = true, maxLines = 2)
+        add(content.affiliation, style.bodySize, style.secondaryText)
+        add(content.bio, style.bodySize, style.onSurface, maxLines = 3)
+        val footerY = if (diagnostics || content.bio.isNotBlank()) top + style.labelSize else null
+        return CardLayout(lines, (footerY ?: (top - 8f)) + 16f, footerY).also { cache.put(key, it) }
+    }
+
+    fun height(content: ProfileCardContent, diagnostics: Boolean) = cardLayout(content, diagnostics).height
+
     fun draw(canvas: Canvas, content: ProfileCardContent, debug: String?) {
-        val layouts = cache[content] ?: listOf(
-            layout(content.badge, style.labelSize, color = style.accent),
-            layout(content.name, style.nameSize, bold = true, color = style.onSurface),
-            layout(content.affiliation, style.bodySize, color = style.secondaryText),
-            layout(content.bio, style.bodySize, lines = 3, color = style.onSurface)
-        ).also { cache.put(content, it) }
-        paint.clearShadowLayer()
+        val card = cardLayout(content, debug != null)
         paint.style = Paint.Style.FILL
         paint.color = style.surface
-        canvas.drawRoundRect(0f, 0f, 320f, 180f, 16f, 16f, paint)
-        val positions = if (debug == null) floatArrayOf(12f, 18f, 54f, 80f) else floatArrayOf(12f, 34f, 70f, 96f)
-        layouts.forEachIndexed { index, text ->
-            if (index == 0 && debug == null) return@forEachIndexed
+        canvas.drawRoundRect(0f, 0f, 320f, card.height, 12f, 12f, paint)
+        card.lines.forEach { (top, text) ->
             val saved = canvas.save()
-            canvas.translate(16f, positions[index])
+            canvas.translate(16f, top)
             text.draw(canvas)
             canvas.restoreToCount(saved)
         }
-        if (debug != null || content.bio.isNotBlank()) {
+        card.footerY?.let { footerY ->
             paint.color = style.secondaryText
-            paint.textSize = 10f
-            canvas.drawText(listOfNotNull(debug, if (content.bio.isNotBlank()) "タップして全文" else null).joinToString(" · "), 16f, 165f, paint)
-            paint.clearShadowLayer()
+            paint.textSize = style.labelSize
+            canvas.drawText(listOfNotNull(debug, if (content.bio.isNotBlank()) "タップして全文" else null).joinToString(" · "), 16f, footerY, paint)
         }
     }
 }

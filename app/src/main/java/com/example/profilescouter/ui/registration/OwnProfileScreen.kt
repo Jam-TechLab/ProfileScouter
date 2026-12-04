@@ -8,6 +8,7 @@ import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.validateRegistration
 import com.example.profilescouter.ui.designsystem.ScouterNotice
+import com.example.profilescouter.ui.designsystem.ScouterAction
 import com.example.profilescouter.ui.designsystem.ScouterSection
 import com.example.profilescouter.ui.designsystem.ScouterSpace
 
@@ -59,6 +60,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmRetry by remember { mutableStateOf(false) }
+    var showXConnection by rememberSaveable { mutableStateOf(false) }
     val state = model.state
     val busy = preparing || state == RegistrationState.Sending
     val directory = remember { File(context.cacheDir, "profile_capture").apply { mkdirs() } }
@@ -149,10 +151,12 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                     Text("登録した人をカメラで認識するには、PC側の認識処理がこのDBを参照する必要があります。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    Text(if (step == 0) "01 / 入力・3方向の撮影" else "02 / 確認・PCへ登録",
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(if (step == 0) "プロフィールと顔写真" else "登録内容の確認",
+                        style = MaterialTheme.typography.titleMedium)
                     Text("顔写真3枚とプロフィールを、指定したPCへ送信して登録します。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (step == 0 && !busy) ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）",
+                        onClick = { showXConnection = true })
                     if (step == 0) {
                         OutlinedTextField(address, { address = it }, enabled = !busy, singleLine = true,
                             label = { Text("登録先PCのアドレス") }, placeholder = { Text("192.168.1.10:5000") },
@@ -163,7 +167,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                         OutlinedTextField(department, { if (it.length <= 100) department = it }, enabled = !busy, singleLine = true,
                             label = { Text("所属・部署") }, supportingText = { Text("${department.length}/100") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(description, { if (it.length <= 1000) description = it }, enabled = !busy,
-                            label = { Text("その他の属性") }, supportingText = { Text("${description.length}/1000") },
+                            label = { Text("自己紹介") }, supportingText = { Text("${description.length}/1000") },
                             minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
                     } else {
                         ScouterNotice("登録先：${normalizeServerUrl(address)}\n氏名：${name.trim()}\n所属：${department.trim().ifBlank { "未入力" }}\n${description.trim()}")
@@ -189,6 +193,12 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                     error?.let { ScouterNotice(it, isError = true) }
                     if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (preparing) "写真を準備しています…" else "PCへ登録しています…") }
                 }
+                if (!busy && state is RegistrationState.Done) {
+                    ScouterSection("外部サービス") {
+                        ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）",
+                            onClick = { showXConnection = true })
+                    }
+                }
                 Spacer(Modifier.height(ScouterSpace.sm))
             }
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(ScouterSpace.lg), onClick = {
@@ -200,6 +210,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
             }) { Text(if (state is RegistrationState.Done) "ARへ戻る" else if (step == 0) "内容を確認" else "この内容でPCへ登録") }
         }
     }
+    if (showXConnection) XConnectionDialog(onDismiss = { showXConnection = false })
     if (confirmLeave) AlertDialog(onDismissRequest = { confirmLeave = false }, title = { Text("入力を破棄しますか？") },
         text = { Text("入力と撮影した一時写真を破棄します。PCに登録済みのデータは削除されません。") },
         confirmButton = { TextButton(onClick = { confirmLeave = false; leave() }) { Text("破棄して戻る") } },

@@ -37,6 +37,6 @@ private val ScouterColors = lightColorScheme(
 fun ProfileScouterTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = ScouterColors, typography = Typography,
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp),
-            extraLarge = RoundedCornerShape(32.dp)), content = content)
+            medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp),
+            extraLarge = RoundedCornerShape(28.dp)), content = content)
 }

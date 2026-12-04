@@ -30,15 +30,16 @@ internal fun ScouterHistoryPage(title: String, subtitle: String,
     content: @Composable ColumnScope.() -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = ScouterSpace.lg, vertical = ScouterSpace.sm),
+                Row(Modifier.fillMaxWidth().padding(horizontal = ScouterSpace.lg)
+                    .padding(top = ScouterSpace.lg, bottom = ScouterSpace.sm),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 }
                 key(title) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
                         .padding(horizontal = ScouterSpace.lg).padding(bottom = ScouterSpace.lg),
-                        verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
-                        Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                        verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
+                        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         content()
                     }
@@ -74,8 +75,8 @@ internal fun ScouterSheet(title: String, subtitle: String, onDismiss: () -> Unit
 @Composable
 internal fun ScouterSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest,
             contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
@@ -84,12 +85,12 @@ internal fun ScouterSection(title: String, content: @Composable ColumnScope.() -
 
 @Composable
 internal fun ScouterAction(title: String, description: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainer,
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) {
         ListItem(headlineContent = { Text(title) }, supportingContent = { Text(description) },
             trailingContent = { Text("開く", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary) },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer))
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest))
     }
 }
 
@@ -108,9 +109,10 @@ internal fun ScouterSwitch(title: String, description: String, checked: Boolean,
 
 @Composable
 internal fun ScouterNotice(message: String, isError: Boolean = false) {
-    Surface(shape = MaterialTheme.shapes.medium,
-        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface) {
-        Text(message, modifier = Modifier.fillMaxWidth().padding(ScouterSpace.md), style = MaterialTheme.typography.bodyMedium)
-    }
+    if (isError) Surface(shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+        Text(message, Modifier.fillMaxWidth().padding(ScouterSpace.md), style = MaterialTheme.typography.bodyMedium)
+    } else Text(message, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

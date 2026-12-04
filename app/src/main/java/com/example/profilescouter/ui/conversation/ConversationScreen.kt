@@ -6,12 +6,15 @@ package com.example.profilescouter.ui.conversation
 import com.example.profilescouter.model.Encounter
 import com.example.profilescouter.ui.designsystem.ScouterHistoryPage
 import com.example.profilescouter.ui.designsystem.ScouterNotice
+import com.example.profilescouter.ui.designsystem.ScouterSpace
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -36,21 +42,22 @@ internal fun ConversationScreen(model: ConversationViewModel) {
     var resendId by remember { mutableStateOf<String?>(null) }
     var showPending by remember { mutableStateOf(false) }
     var showRecording by remember { mutableStateOf(false) }
+    var showConnection by remember(person?.personId) { mutableStateOf(false) }
     BackHandler(enabled = person != null) { person = null }
-    ScouterHistoryPage(person?.name ?: "会話と履歴", if (person == null) "認識した相手との会話を録音し、要約を履歴に残します。"
-        else "この人物の共有履歴です。別の端末が追加した会話も表示します。") {
+    ScouterHistoryPage(person?.name ?: "会った人", if (person == null) "相手を選ぶと、これまでの会話を確認できます。"
+        else "この人の会話履歴。他の端末で記録した会話も含みます。") {
         if (person == null) {
-            Text("会った人", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { model.refreshEncounters() }, enabled = !model.peopleLoading) { Text("一覧を更新") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("最近会った人", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { model.refreshEncounters() }, enabled = !model.peopleLoading) { Text("更新") }
+            }
             if (model.peopleLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             model.peopleError?.let { ScouterNotice(it) }
-            if (model.encounters.isNotEmpty()) Text("顔写真は、カメラで人物を認識したときに保存されます。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (model.avatarErrors.isNotEmpty()) ScouterNotice(
                 "顔写真を保存できない人物がいます。カメラでもう一度認識してください。\n${model.avatarErrors.values.first()}", isError = true)
             if (model.encounters.isEmpty()) Text("カメラで人物を認識すると、ここに追加されます。")
             model.encounters.sortedByDescending { it.lastSeen }.chunked(3).forEach { entries ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                     entries.forEach { entry ->
                         PersonAvatar(entry, model, Modifier.weight(1f)) { person = entry; model.loadHistory(entry) }
                     }
@@ -82,12 +89,12 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                 Text("顔を見失ってから送信するまで：${model.graceSeconds}秒")
                 Text("一時的に顔が外れても録音を続けます。別の人物や複数の顔を認識した場合は区切ります。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                     listOf(10, 30, 60, 120).forEach { seconds -> FilterChip(selected = model.graceSeconds == seconds,
                         onClick = { model.configure(seconds, model.maxMinutes) }, label = { Text(if (seconds < 60) "${seconds}秒" else "${seconds / 60}分") }) }
                 }
                 Text("1ファイルの上限：${model.maxMinutes}分（続けて見えていれば次の録音を開始）")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                     listOf(1, 3, 5, 10).forEach { minutes -> FilterChip(selected = model.maxMinutes == minutes,
                         onClick = { model.configure(model.graceSeconds, minutes) }, label = { Text("${minutes}分") }) }
                 }
@@ -125,12 +132,6 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                 TextButton(onClick = { person = null }) { Text("一覧へ戻る") }
                 TextButton(onClick = { model.loadHistory(selected) }, enabled = !model.historyLoading) { Text("更新") }
             }
-            if (model.historyServer.isNotBlank()) Text("接続先：${model.historyServer}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            model.historyFetchedAt?.let { time ->
-                Text("${if (model.historyFromCache) "保存済みの履歴" else "更新済み"} · 取得日時：${conversationTime(time)}",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             model.historyError?.let {
                 if (model.historyFetchedAt != null) ScouterNotice("更新できなかったため、保存済みの履歴を表示しています。")
                 else ScouterNotice(it, isError = true)
@@ -140,14 +141,27 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                 else if (model.historyError == null) Text("会話履歴はまだありません。")
             }
             model.historyEntries.forEach { entry ->
-                Text(conversationTime(entry.endedAt), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary)
-                Text(entry.summary, style = MaterialTheme.typography.bodyLarge)
-                HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                    Text(conversationTime(entry.endedAt), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(entry.summary, style = MaterialTheme.typography.bodyLarge)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             if (model.historyLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (model.historyNext != null) TextButton(enabled = !model.historyLoading,
                 onClick = { model.loadHistory(selected, more = true) }) { Text("以前の会話を読み込む") }
+            if (model.historyServer.isNotBlank()) TextButton(onClick = { showConnection = !showConnection }) {
+                Text(if (showConnection) "取得情報を閉じる" else "履歴の取得情報")
+            }
+            if (showConnection) Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
+                Text("接続先：${model.historyServer}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                model.historyFetchedAt?.let { time ->
+                    Text("${if (model.historyFromCache) "端末に保存した履歴" else "PCから取得した履歴"}\n最終取得：${conversationTime(time)}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
     resendId?.let { id -> AlertDialog(onDismissRequest = { resendId = null },
@@ -171,17 +185,17 @@ private fun PersonAvatar(person: Encounter, model: ConversationViewModel, modifi
     }
     DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
     Surface(onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(vertical = 16.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        color = Color.Transparent) {
+        Column(Modifier.padding(vertical = ScouterSpace.md, horizontal = ScouterSpace.xs), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
             Surface(Modifier.size(72.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 val image = bitmap
                 if (image != null) Image(image.asImageBitmap(), "${person.name}の顔写真", Modifier.fillMaxSize().clip(CircleShape),
                     contentScale = ContentScale.Crop)
                 else Box(contentAlignment = Alignment.Center) { Text(person.name.take(1), style = MaterialTheme.typography.headlineSmall) }
             }
-            Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-            Text("履歴を見る", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(person.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

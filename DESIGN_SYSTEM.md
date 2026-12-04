@@ -1,51 +1,72 @@
 # Profile Scouter design system
 
-Material 3 is the foundation. Jetpack Compose renders the application controls;
-the spatial profile cards use a native Canvas renderer supplied with the same
-theme colors and typography sizes.
+Material 3 and the system sans-serif font are the foundation. Compose renders
+controls and history; Canvas renders profiles beside people in the AR view.
 
-## Tokens
+## Product direction
 
-- `ui/theme/Theme.kt`: semantic color roles and shapes. A fixed light theme uses
-  white and cool neutral surfaces, dark readable text and a restrained blue accent.
-  Camera controls and profile panels use the same light palette.
-- Use matching `on…` colors for text on a surface. Errors use `errorContainer` /
-  `onErrorContainer`. Do not hardcode black text or neon diagnostic colors.
-- `ui/theme/Type.kt`: Material typography. Screen headings use `headlineSmall`,
-  section headings `labelLarge`, row titles `titleMedium`, explanations `bodyMedium`
-  or `bodySmall`. Use the system sans-serif font and scalable Compose text.
-- `ui/designsystem/ScouterComponents.kt`: `ScouterSpace` is the 4/8/16/24/32 dp
-  spacing scale. Screen edges use 24 dp; control rows use 16 dp padding.
-- Shapes: 8/12/20/28/32 dp from extraSmall to extraLarge. Use MaterialTheme.shapes.
+- Product: identify a person and recall their profile and previous conversations.
+- Character: calm, approachable, readable.
+- Setting: real people and the camera scene lead; controls occupy less space.
+- Main experience: information appears beside the person being recognized.
+- Signature: the same name/profile/conversation hierarchy connects spatial
+  profiles to the face-photo directory and shared conversation history.
 
-## Shared components and interaction
+## Change workflow
 
-- `ScouterSheet`: standard heading, explanation, close action and scrollable
-  content, including keyboard and navigation-bar insets.
-- `ScouterSection` / `ScouterAction`: grouped settings with a title and explanation.
-- `ScouterSwitch`: the whole row toggles one accessible switch.
-- `ScouterModeOption`: radio selection. Selecting a mode does not start sending
-  images; the primary start button commits the choice.
-- `ScouterNotice`: neutral feedback or an explicit error state.
-- One primary action per task. Secondary actions use outlined or text buttons.
-  Destructive resets require confirmation. Network transmission requires an
-  explicit start action; demos are labelled as simulated data.
-- Settings, connection and recognition use these components. Diagnostic fields,
-  manual image tests and raw status live under explicit details controls.
-- Native registration migrates the website's three-photo flow into Material 3
-  app bars, fields, sections and a confirmation step. It sends to a separately
-  configured PC registration endpoint only after explicit confirmation. Success
-  requires a JSON receipt; HTML is never interpreted as a successful registration.
+Before a visual redesign, audit issues by screen location and present the five
+direction lines above for approval. After approval, work in this order:
+spacing, color, icons, wording, typography, layout, details, visuals, motion.
+At the end, ask whether replacing the product name would leave the design intact.
+Generic controls can be shared; the main screen and hierarchy must serve this product.
 
-## Spatial profile cards
+## Tokens and roles
 
-`ProfileCardStyle` bridges MaterialTheme into the Canvas renderer. Use an 88%-opaque
-light surface with dark text and no dark text glow, keeping name / affiliation / bio
-hierarchy. Place cards alongside people in world space; do not clamp them into
-the viewport. Diagnostic distance labels are shown only with face-box debugging.
+- Spacing: `ScouterSpace` defines 4/8/16/24/32 dp. Page edges use 24 dp,
+  component padding 16 dp, nearby related text 4/8 dp, sections 24 dp.
+- Color: a light neutral palette. Blue identifies actions and selection;
+  regular headings and dates use neutral text. Errors use `errorContainer` /
+  `onErrorContainer`. Recording is explicitly labelled, not communicated by color alone.
+- Camera overlays: compact, 96%-opaque light controls for contrast over real
+  scenes; 88%-opaque profile surfaces retain the established AR presentation.
+  No blur, colored glow, decorative gradients or shadows.
+- Text: `Type.kt` specifies system sans-serif, normal body text, medium titles,
+  and explicit label roles. Avoid heavy Japanese headlines. Use matching `on…`
+  text colors. AR text uses the same size roles, respects font scaling and uses
+  a medium name weight with extra line spacing.
+- Shapes: 8/12/16/24/28 dp. Group only related controls. Descriptions and notices
+  do not each get a card. Error backgrounds remain distinct.
+- Icons: retain the camera and conversation navigation vectors. Keep text labels;
+  do not add decorative icons, emoji, badges or English filler.
+
+## Screens
+
+- Camera: small settings control at the upper right; compact lower control area.
+  Recording is the primary action after connecting. Recognition pause/resume is
+  secondary. Hide repetitive aiming instructions when profiles are present.
+- Spatial profile: name, optional affiliation, optional three-line conversation
+  preview. Omit empty fields; measure height from rendered text. The tap target
+  uses that same height. Tap a matched profile to read the full text. Keep diagnostics
+  hidden by default. Do not change world positioning or clamp profiles into view.
+- People: round cached face photos and centered names in three columns, without
+  individual card backgrounds or repeated action labels.
+- History: timestamp and summary form a single item; latest first. Connection URL
+  and fetch metadata are available under a secondary disclosure. Cache failure
+  notices remain visible. Do not close scrollable history with a vertical swipe.
+- Registration: retain real form validation and the three-photo submission flow.
+  X linking has an early, separate entry and is marked as being prepared.
+- X linking: explain the planned data use and browser authorization briefly.
+  The launch URL is configurable until the PC implementation is shared. Opening
+  the browser does not prove successful linking. There is no simulated success,
+  account data, token exchange or invented backend endpoint.
 
 ## Validation
 
-Build and unit tests check code and behavior, not visual quality. Review on the
-Pixel 8a with the keyboard open, long Japanese text, multiple profiles, light and
-dark camera scenes, and larger system font settings before calling the UI final.
+Build and unit tests check implementation, not visual quality. Check the Pixel 8a
+with light/dark camera scenes, multiple people, missing affiliation, long Japanese
+names and summaries, larger system fonts, and the keyboard open.
+Color contrast calculations concern specified surfaces; moving camera backgrounds
+and actual rendering still need device review. Do not claim a visual pass from a build.
+
+No decorative motion is added. Keep standard control feedback; AR movement follows
+the existing tracking pipeline.

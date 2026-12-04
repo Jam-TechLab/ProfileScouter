@@ -19,7 +19,7 @@ internal fun ScouterSettings(showBoxes: Boolean, detectionCount: Int, status: St
     onReset: () -> Unit, onDismiss: () -> Unit) {
     var diagnostics by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
-    ScouterSheet("設定", "見る・つながる・自分の情報を整える", onDismiss) {
+    ScouterSheet("設定", "接続先・プロフィール・認識の設定", onDismiss) {
         ScouterSection("接続とプロフィール") {
             ScouterAction("PCに接続", "認識に使うPCのアドレスを設定", onConnection)
             HorizontalDivider()

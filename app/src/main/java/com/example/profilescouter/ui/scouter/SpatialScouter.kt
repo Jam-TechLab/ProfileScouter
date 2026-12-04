@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -502,16 +503,19 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
         val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
         val palette = MaterialTheme.colorScheme
         val type = MaterialTheme.typography
+        val fontScale = LocalDensity.current.fontScale
         val profileStyle = ProfileCardStyle(palette.surface.copy(alpha = 0.88f).toArgb(),
             palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), palette.primary.toArgb(),
-            type.headlineSmall.fontSize.value, type.bodyMedium.fontSize.value, type.labelSmall.fontSize.value)
+            type.titleLarge.fontSize.value * fontScale, type.bodyMedium.fontSize.value * fontScale,
+            type.labelSmall.fontSize.value * fontScale)
         val profileRenderer = remember(profileStyle) { ProfileCardRenderer(profileStyle) }
-        Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
+        Canvas(Modifier.fillMaxSize().pointerInput(profileRenderer, showFaceBoxes, pipeline.enabled) {
             detectTapGestures { point ->
                 currentCards.value.lastOrNull { card ->
                     card.width > 10 && card.height > 10 &&
                         point.x >= card.x && point.x <= card.x + card.width &&
-                        point.y >= card.y && point.y <= card.y + card.height
+                        point.y >= card.y && point.y <= card.y + card.height / 180f * profileRenderer.height(
+                            profileCardContent(card.number, card.recognition, pipeline.enabled), showFaceBoxes)
                 }?.recognition?.takeIf { it.matched }?.profile?.let { expandedProfile = it }
             }
         }) {
@@ -542,28 +546,28 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                 }
             }
         }
-        Surface(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(ScouterSpace.md).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        Surface(modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(ScouterSpace.md),
+            shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface) {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Profile Scouter", style = MaterialTheme.typography.titleMedium)
-                }
-                TextButton(onClick = { showSettings = true }) { Text("設定") }
-            }
+            TextButton(onClick = { showSettings = true }) { Text("設定") }
         }
         Surface(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(ScouterSpace.md).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.padding(ScouterSpace.md), verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (!connectionReady) "PC接続先を設定" else if (pipeline.enabled) "PC認識中" else "PC認識は停止中",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (!connectionReady) "PC未接続" else if (pipeline.enabled) "人物を認識中" else "認識を停止中",
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     if (showFaceBoxes) Text("${if (detectedBoxes.isEmpty()) 0 else detectionCount}人を検出", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (connectionReady) TextButton(onClick = {
+                        if (pipeline.enabled) { conversations.disable(); pipeline.setRunning(false) }
+                        else { analysisEnabled = true; pipeline.setRunning(true) }
+                    }) { Text(if (pipeline.enabled) "一時停止" else "再開") }
                 }
-                Text(failure ?: if (!connectionReady) "設定からPCの接続先を保存してください"
+                if (failure != null || !connectionReady || (pipeline.enabled && cards.isEmpty()) ||
+                    pipeline.status.startsWith("認識エラー")) Text(failure ?: if (!connectionReady) "プロフィールを表示するには、PCへの接続が必要です"
                     else if (!pipeline.enabled) "認識を再開するとプロフィールを表示します"
                     else if (pipeline.status.startsWith("認識エラー")) "人物を認識できません。PCとの接続を確認してください"
                     else if (showFaceBoxes) pipeline.status.take(80) else "カメラを相手に向けてください",
@@ -572,23 +576,18 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                 if (conversations.enabled) {
                     Text(conversations.recordingLabel, style = MaterialTheme.typography.bodySmall,
                         color = if (conversations.recordingName != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                    if (conversations.recordingName != null) TextButton(onClick = { conversations.disable() }) { Text("録音を終了・送信") }
                 }
                 if (conversations.cameraUploadStatus.isNotBlank()) Text(conversations.cameraUploadStatus,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = {
-                    if (!connectionReady) onOpenConnection()
-                    else if (!pipeline.enabled) { analysisEnabled = true; pipeline.setRunning(true) }
-                    else { conversations.disable(); pipeline.setRunning(false) }
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (!connectionReady) "PC接続先を設定" else if (pipeline.enabled) "認識を停止" else "PC認識を再開")
-                }
-                TextButton(onClick = {
+                if (!connectionReady) Button(onClick = onOpenConnection, modifier = Modifier.fillMaxWidth()) {
+                    Text("PCに接続")
+                } else Button(onClick = {
                     if (conversations.enabled) conversations.disable()
                     else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                 }, enabled = conversations.enabled || (pipeline.enabled && connectionReady && analysisEnabled),
                     modifier = Modifier.fillMaxWidth()) {
-                    Text(if (conversations.enabled) "会話録音を停止" else "会話録音を開始")
+                    Text(if (conversations.recordingName != null) "録音を終了して送信"
+                        else if (conversations.enabled) "会話録音を停止" else "会話録音を開始")
                 }
             }
         }
