@@ -121,9 +121,18 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                 TextButton(onClick = { person = null }) { Text("一覧へ戻る") }
                 TextButton(onClick = { model.loadHistory(selected) }, enabled = !model.historyLoading) { Text("更新") }
             }
-            model.historyError?.let { ScouterNotice(it, isError = true) }
-            if (model.historyEntries.isEmpty() && !model.historyLoading && model.historyError == null)
-                Text("会話履歴はまだありません。")
+            model.historyFetchedAt?.let { time ->
+                Text("${if (model.historyFromCache) "保存済みの履歴" else "更新済み"} · 取得日時：${conversationTime(time)}",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            model.historyError?.let {
+                if (model.historyFetchedAt != null) ScouterNotice("更新できなかったため、保存済みの履歴を表示しています。")
+                else ScouterNotice(it, isError = true)
+            }
+            if (model.historyEntries.isEmpty() && !model.historyLoading) {
+                if (model.historyFetchedAt != null) Text("取得した時点では会話履歴がありません。")
+                else if (model.historyError == null) Text("会話履歴はまだありません。")
+            }
             model.historyEntries.forEach { entry ->
                 Text(conversationTime(entry.endedAt), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary)

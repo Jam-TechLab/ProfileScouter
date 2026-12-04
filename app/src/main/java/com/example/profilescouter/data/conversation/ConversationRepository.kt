@@ -5,6 +5,8 @@ package com.example.profilescouter.data.conversation
 
 import com.example.profilescouter.core.camera.bitmapToJpeg
 import com.example.profilescouter.model.ConversationEntry
+import com.example.profilescouter.model.ConversationPage
+import com.example.profilescouter.model.CachedConversationHistory
 import com.example.profilescouter.model.Encounter
 import com.example.profilescouter.model.PendingConversation
 
@@ -13,27 +15,87 @@ import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
-internal class ConversationRepository(context: Context) {
-    private val directory = File(context.noBackupFilesDir, "conversations").apply { mkdirs() }
-    private val state = AtomicFile(File(directory, "state.json"))
+internal class ConversationRepository(private val directory: File) {
+    constructor(context: Context) : this(File(context.noBackupFilesDir, "conversations"))
+    init { directory.mkdirs() }
+    private val state by lazy { AtomicFile(File(directory, "state.json")) }
+    private val historyLock = Any()
     fun upload(item: PendingConversation, onSent: () -> Unit): ConversationEntry {
         val client = ConversationClient(item.server)
         val uploaded = client.upload(item, audio(item.id), onSent)
+        // 要約を受信済みなら、キャッシュ保存の成否で音声を再送しない。
+        runCatching { rememberResult(item, uploaded) }
         // 古い再送で他の端末の新しい会話を上書きしない。
-        return runCatching { client.history(item.personId).entries.firstOrNull() }.getOrNull() ?: uploaded
+        val latest = runCatching { client.history(item.personId) }.getOrNull()
+        if (latest != null) runCatching { saveHistory(item.server, item.personId, latest, append = false) }
+        return latest?.entries?.firstOrNull() ?: uploaded
     }
-    fun history(person: Encounter, before: String?) = ConversationClient(person.server).history(person.personId, before)
-    fun findResult(item: PendingConversation) = ConversationClient(item.server).findResult(item)
+    suspend fun history(person: Encounter, before: String?) = withContext(Dispatchers.IO) {
+        val page = ConversationClient(person.server).history(person.personId, before)
+        ensureActive()
+        saveHistory(person.server, person.personId, page, append = before != null)
+    }
+    suspend fun cachedHistory(person: Encounter) = withContext(Dispatchers.IO) {
+        readHistory(person.server, person.personId)
+    }
+    fun findResult(item: PendingConversation): ConversationEntry? {
+        val entry = ConversationClient(item.server).findResult(item)
+        if (entry != null) runCatching { rememberResult(item, entry) }
+        return entry
+    }
+
+    private fun readHistory(server: String, personId: Long): CachedConversationHistory? = synchronized(historyLock) {
+        runCatching {
+            val json = JSONObject(personFile(server, personId, "history", "json").readText())
+            require(json.getLong("person_id") == personId)
+            val entries = json.getJSONArray("conversations").let { array ->
+                (0 until array.length()).map { parseConversation(array.getJSONObject(it)) }
+            }
+            require(entries.all { it.personId == personId })
+            CachedConversationHistory(entries, if (json.isNull("next_cursor")) null else json.getString("next_cursor"),
+                json.getLong("fetched_at_ms"))
+        }.getOrNull()
+    }
+
+    private fun saveHistory(server: String, personId: Long, page: ConversationPage, append: Boolean): CachedConversationHistory = synchronized(historyLock) {
+        val previous = if (append) readHistory(server, personId)?.entries.orEmpty() else emptyList()
+        val entries = (page.entries + previous).distinctBy { it.id }
+            .sortedWith(compareByDescending<ConversationEntry> { it.endedAt }.thenByDescending { it.id })
+        require(entries.all { it.personId == personId })
+        val snapshot = CachedConversationHistory(entries, page.next, System.currentTimeMillis())
+        val json = JSONObject().put("person_id", personId).put("fetched_at_ms", snapshot.fetchedAt)
+            .put("next_cursor", snapshot.next ?: JSONObject.NULL)
+            .put("conversations", JSONArray(entries.map { entry -> JSONObject()
+                .put("conversation_id", entry.id).put("person_id", entry.personId)
+                .put("started_at_ms", entry.startedAt).put("ended_at_ms", entry.endedAt).put("summary", entry.summary) }))
+        val temp = File.createTempFile("history-", ".tmp", directory)
+        try {
+            temp.writeText(json.toString())
+            Files.move(temp.toPath(), personFile(server, personId, "history", "json").toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
+        snapshot
+    }
+
+    private fun rememberResult(item: PendingConversation, entry: ConversationEntry) = synchronized(historyLock) {
+        val old = readHistory(item.server, item.personId)
+        saveHistory(item.server, item.personId, ConversationPage(listOf(entry), old?.next), append = true)
+    }
     fun audio(id: String): File {
         require(java.util.UUID.fromString(id).toString() == id)
         return File(directory, "$id.m4a")
     }
-    fun avatar(server: String, personId: Long): File {
+    fun avatar(server: String, personId: Long) = personFile(server, personId, "recognized-face", "jpg")
+    private fun personFile(server: String, personId: Long, prefix: String, extension: String): File {
         require(personId > 0)
         val key = java.security.MessageDigest.getInstance("SHA-256").digest(server.toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
-        return File(directory, "recognized-face-$key-$personId.jpg")
+        return File(directory, "$prefix-$key-$personId.$extension")
     }
     fun saveAvatar(server: String, personId: Long, jpeg: ByteArray) {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }

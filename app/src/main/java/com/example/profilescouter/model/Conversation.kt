@@ -13,6 +13,7 @@ internal data class PendingConversation(val id: String, val personId: Long, val 
 internal data class ConversationEntry(val id: String, val personId: Long, val startedAt: Long,
     val endedAt: Long, val summary: String)
 internal data class ConversationPage(val entries: List<ConversationEntry>, val next: String?)
+internal data class CachedConversationHistory(val entries: List<ConversationEntry>, val next: String?, val fetchedAt: Long)
 
 internal fun registeredPersonId(value: String): Long? = value.toLongOrNull()?.takeIf { it > 0 }
 

@@ -53,6 +53,8 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     var historyLoading by mutableStateOf(false); private set
     var historyError by mutableStateOf<String?>(null); private set
     var historyNext by mutableStateOf<String?>(null); private set
+    var historyFetchedAt by mutableStateOf<Long?>(null); private set
+    var historyFromCache by mutableStateOf(false); private set
     private var historyKey: String? = null
     private var historyJob: Job? = null
     private var uploader: Job? = null
@@ -313,19 +315,28 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     fun loadHistory(person: Encounter, more: Boolean = false) {
         if (more && historyLoading) return
         historyJob?.cancel()
-        if (!more) { historyEntries = emptyList(); historyNext = null }
+        if (historyKey != person.key) {
+            historyEntries = emptyList(); historyNext = null; historyFetchedAt = null; historyFromCache = false
+        }
         historyKey = person.key; historyLoading = true; historyError = null
         val before = if (more) historyNext else null
         historyJob = viewModelScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) { repository.history(person, before) }
+                if (!more) repository.cachedHistory(person)?.let { cached ->
+                    historyEntries = cached.entries; historyNext = cached.next
+                    historyFetchedAt = cached.fetchedAt; historyFromCache = true
+                }
+                val page = repository.history(person, before)
                 if (historyKey == person.key) {
-                    historyEntries = (if (more) historyEntries + page.entries else page.entries).distinctBy { it.id }
-                        .sortedWith(compareByDescending<ConversationEntry> { it.endedAt }.thenByDescending { it.id })
+                    historyEntries = page.entries
                     historyNext = page.next
+                    historyFetchedAt = page.fetchedAt; historyFromCache = false
                 }
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { if (historyKey == person.key) historyError = error.message ?: "履歴を取得できませんでした" }
+            catch (error: Exception) { if (historyKey == person.key) {
+                historyError = error.message ?: "履歴を取得できませんでした"
+                historyFromCache = historyFetchedAt != null
+            } }
             finally { if (isActive && historyKey == person.key) historyLoading = false }
         }
     }
