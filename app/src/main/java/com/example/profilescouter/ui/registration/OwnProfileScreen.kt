@@ -33,7 +33,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.*
 import java.io.File
@@ -53,7 +52,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     var department by rememberSaveable { mutableStateOf(ownProfile.getString("department", "").orEmpty()) }
     var description by rememberSaveable { mutableStateOf(ownProfile.getString("description", "").orEmpty()) }
     var photos by rememberSaveable { mutableStateOf(arrayListOf("", "", "")) }
-    var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCamera by rememberSaveable { mutableStateOf(false) }
     var pendingDirection by rememberSaveable { mutableIntStateOf(0) }
     var step by rememberSaveable { mutableIntStateOf(0) }
     var submitted by rememberSaveable { mutableStateOf(false) }
@@ -87,12 +86,9 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     }
     LaunchedEffect(state) { if (state is RegistrationState.Done) clearPhotos() }
 
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val path = pendingPath
-        val direction = pendingDirection
-        pendingPath = null
-        if (!success || path == null) removePhoto(path)
-        else scope.launch {
+    fun preparePhoto(file: File, direction: Int) {
+        val path = file.path
+        scope.launch {
             preparing = true; error = null
             try {
                 val candidate = withContext(Dispatchers.IO) { readRegistrationPhoto(File(path)) }
@@ -112,15 +108,8 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
             finally { preparing = false }
         }
     }
-    fun capture() {
-        try {
-            val file = File.createTempFile("registration-", ".jpg", directory)
-            pendingPath = file.path
-            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.profilephotos", file))
-        } catch (exception: Exception) { removePhoto(pendingPath); pendingPath = null; error = exception.message }
-    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) capture() else error = "顔写真の撮影にはカメラの許可が必要です"
+        if (it) showCamera = true else error = "顔写真の撮影にはカメラの許可が必要です"
     }
     fun validate() {
         validateRegistration(name, department, description)
@@ -188,13 +177,13 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (step == 0) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                                     pendingDirection = direction.ordinal
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) capture()
+                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showCamera = true
                                     else permission.launch(Manifest.permission.CAMERA)
                                 }) { Text(if (photos[direction.ordinal].isEmpty()) "この向きで撮影" else "撮り直す") }
                             }
                         }
                     }
-                    if (personId == null) Text("撮影はカメラアプリで行います。必要に応じてインカメラへ切り替えてください。向く方向は自分を基準にしてください。写真上の左右は鏡像処理で変わることがあります。",
+                    if (personId == null) Text("撮影はインカメラで始まります。向く方向は自分を基準にしてください。インカメラのプレビューは鏡像、保存する写真は左右反転なしです。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state is RegistrationState.Failed) ScouterNotice(state.message +
                         if (state.uncertain) "\nPC側で登録済みの可能性があります。再送する前に登録状況を確認してください。" else "", isError = true)
@@ -220,6 +209,11 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                 else if (step == 0) "内容を確認" else if (personId == null) "この内容で登録" else "変更を保存") }
         }
     }
+    if (showCamera) RegistrationCamera(FaceDirection.entries[pendingDirection], directory,
+        onDismiss = { showCamera = false }, onCaptured = { file ->
+            showCamera = false
+            preparePhoto(file, pendingDirection)
+        })
     if (showXConnection) XConnectionDialog(onDismiss = { showXConnection = false })
     if (confirmLeave) AlertDialog(onDismissRequest = { confirmLeave = false }, title = { Text("入力を破棄しますか？") },
         text = { Text("入力と撮影した一時写真を破棄します。PCに登録済みのデータは削除されません。") },

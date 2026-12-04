@@ -57,6 +57,9 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   and fetch metadata are available under a secondary disclosure. Cache failure
   notices remain visible. Do not close scrollable history with a vertical swipe.
 - Registration: retain real form validation and the three-photo submission flow.
+  In-app CameraX capture starts with the front camera on every opening and keeps
+  the head-direction instructions visible. A rear-camera switch is optional.
+  The front preview is mirrored; saved photos explicitly disable horizontal mirroring.
   Use the same configured server as recognition and history. Existing people are
   edited using their ID, never by registering again. The update API awaits PC implementation.
   X linking has an early, separate entry and is marked as being prepared.
