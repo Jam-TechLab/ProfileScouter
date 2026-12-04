@@ -3,9 +3,7 @@
  */
 package com.example.profilescouter.ui.scouter
 
-import com.example.profilescouter.core.camera.CameraSnapshot
 import com.example.profilescouter.core.camera.cameraImageRotation
-import com.example.profilescouter.core.camera.cameraImageToBitmap
 import com.example.profilescouter.core.network.normalizeEndpointPath
 import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.model.FaceCandidate
@@ -79,8 +77,8 @@ private data class ProjectedProfile(
 
 /** ARCore owns the camera; face JPEGs are made from the same frame as detection. */
 @Composable
-internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnapshot, onOpenConnection: () -> Unit,
-    onOpenProfile: () -> Unit, conversations: ConversationViewModel) {
+internal fun SpatialScouter(modifier: Modifier = Modifier, showFaceBoxes: Boolean, analysisEnabled: Boolean,
+    onEnableAnalysis: () -> Unit, onOpenConnection: () -> Unit, conversations: ConversationViewModel) {
     val context = LocalContext.current
     val hostView = LocalView.current
     val executor = remember(context) { ContextCompat.getMainExecutor(context) }
@@ -95,8 +93,6 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
     var expandedProfile by remember { mutableStateOf<PersonProfile?>(null) }
     var status by remember { mutableStateOf("端末をゆっくり動かして周囲を認識してください") }
     var failure by remember { mutableStateOf<String?>(null) }
-    var resetVersion by remember { mutableIntStateOf(0) }
-    var showFaceBoxes by remember { mutableStateOf(false) }
     var detectedBoxes by remember { mutableStateOf<List<DetectedFaceBox>>(emptyList()) }
     var detectionCount by remember { mutableIntStateOf(0) }
     val runtime = remember { SpatialRuntime() }
@@ -105,8 +101,6 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) conversations.arm()
     }
-    var showSettings by remember { mutableStateOf(false) }
-    var analysisEnabled by remember { mutableStateOf(true) }
     val currentAnalysis = rememberUpdatedState(analysisEnabled)
     var performance by remember { mutableStateOf("計測中") }
     val preferences = remember(context) { context.getSharedPreferences("server_connection", 0) }
@@ -135,22 +129,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
             if (key == "$server|${entry.personId}") pipeline.updateConversationSummary(entry.personId, entry.summary)
         }
     }
-    val captureExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
-    DisposableEffect(snapshot) {
-        snapshot.capture = { callback ->
-            snapshot.stage = "ARフレーム待ち"
-            runtime.captureRequest?.invoke(Result.failure(IllegalStateException("撮影要求が更新されました")))
-            runtime.captureRequest = callback
-        }
-        snapshot.cancelCapture = { runtime.captureRequest = null }
-        onDispose {
-            snapshot.capture = null
-            snapshot.cancelCapture = null
-            runtime.captureRequest?.invoke(Result.failure(IllegalStateException("カメラを終了しました")))
-            runtime.captureRequest = null
-            captureExecutor.shutdown()
-        }
-    }
+    LaunchedEffect(analysisEnabled) { pipeline.setRunning(analysisEnabled) }
     DisposableEffect(detector) {
         onDispose {
             conversations.foregroundEnded()
@@ -181,7 +160,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
             onSessionFailed = {
                 failure = "空間ARを開始できませんでした。ARCore対応端末とGoogle Play開発者サービス（AR）を確認してください。\n${it.javaClass.simpleName}"
             },
-            onSessionPaused = { conversations.foregroundEnded(); cards = emptyList(); detectedBoxes = emptyList(); runtime.worldBoxes = emptyList(); pipeline.reset() },
+            onSessionPaused = { runtime.generation++; conversations.foregroundEnded(); cards = emptyList(); detectedBoxes = emptyList(); runtime.worldBoxes = emptyList(); pipeline.reset() },
             onSessionUpdated = { session, frame ->
                 val tick = android.os.SystemClock.elapsedRealtime()
                 if (runtime.metricsStart == 0L) runtime.metricsStart = tick
@@ -195,40 +174,6 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                     performance = "AR %.0f fps / カメラ更新 %.0f fps".format(
                         runtime.renderFrames / seconds, runtime.cameraFrames / seconds)
                     runtime.metricsStart = tick; runtime.renderFrames = 0; runtime.cameraFrames = 0
-                }
-                runtime.captureRequest?.let { callback ->
-                    try {
-                        val rotation = cameraImageRotation(context, session.cameraConfig.cameraId, hostView.display?.rotation)
-                        val image = frame.acquireCameraImage()
-                        snapshot.stage = "カメラ画像取得済み・変換待ち"
-                        runtime.captureRequest = null
-                        try {
-                            captureExecutor.execute {
-                                snapshot.stage = "YUV画像を変換中"
-                                val result = runCatching { image.use { cameraImageToBitmap(it, rotation) } }
-                                snapshot.stage = if (result.isSuccess) "画像取得完了" else "画像変換失敗"
-                                executor.execute { callback(result) }
-                            }
-                        } catch (exception: Exception) {
-                            image.close()
-                            callback(Result.failure(exception))
-                        }
-                    } catch (_: com.google.ar.core.exceptions.NotYetAvailableException) {
-                        // Retry on the next AR frame until the caller's timeout.
-                    } catch (exception: Exception) {
-                        runtime.captureRequest = null
-                        callback(Result.failure(exception))
-                    }
-                }
-                if (runtime.resetVersion != resetVersion) {
-                    runtime.resetVersion = resetVersion
-                    people.forEach { it.anchor?.detach() }
-                    people.clear()
-                    cards = emptyList()
-                    detectedBoxes = emptyList()
-                    detectionCount = 0
-                    runtime.worldBoxes = emptyList()
-                    pipeline.reset()
                 }
                 val camera = frame.camera
                 if (camera.trackingState != TrackingState.TRACKING) {
@@ -307,7 +252,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                             val rotation = (sensorOrientation - displayDegrees + 360) % 360
                             val imageWidth = image.width
                             val imageHeight = image.height
-                            val epoch = resetVersion
+                            val epoch = runtime.generation
                             val viewMapping = FloatArray(6)
                             frame.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS,
                                 floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f), Coordinates2d.VIEW_NORMALIZED, viewMapping)
@@ -320,7 +265,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                             }
                             task
                                 .addOnSuccessListener(executor) { faces ->
-                                    if (runtime.active && currentAnalysis.value && runtime.resetVersion == epoch) {
+                                    if (runtime.active && currentAnalysis.value && runtime.generation == epoch) {
                                         runtime.lastDetection = android.os.SystemClock.elapsedRealtime()
                                         val indices = uniqueFaceIndices(faces.map {
                                             val b = it.boundingBox
@@ -476,7 +421,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                                             pipeline.submit(image, rotation, selected, android.os.SystemClock.elapsedRealtime(),
                                                 preferences.getString("base_url", "").orEmpty(),
                                                 preferences.getString("recognition_path", "/recognize").orEmpty()) { key ->
-                                                runtime.active && runtime.resetVersion == epoch &&
+                                                runtime.active && runtime.generation == epoch &&
                                                     people.any { it.recognitionKey == key &&
                                                         android.os.SystemClock.elapsedRealtime() - it.lastSeen < 1200 }
                                             }
@@ -546,11 +491,6 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                 }
             }
         }
-        Surface(modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(ScouterSpace.md),
-            shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            contentColor = MaterialTheme.colorScheme.onSurface) {
-            TextButton(onClick = { showSettings = true }) { Text("設定") }
-        }
         Surface(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(ScouterSpace.md).fillMaxWidth(),
             shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface) {
@@ -563,7 +503,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (connectionReady) TextButton(onClick = {
                         if (pipeline.enabled) { conversations.disable(); pipeline.setRunning(false) }
-                        else { analysisEnabled = true; pipeline.setRunning(true) }
+                        else { onEnableAnalysis(); pipeline.setRunning(true) }
                     }) { Text(if (pipeline.enabled) "一時停止" else "再開") }
                 }
                 if (failure != null || !connectionReady || (pipeline.enabled && cards.isEmpty()) ||
@@ -579,6 +519,8 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
                 }
                 if (conversations.cameraUploadStatus.isNotBlank()) Text(conversations.cameraUploadStatus,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (showFaceBoxes) Text("$status\n$performance", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!connectionReady) Button(onClick = onOpenConnection, modifier = Modifier.fillMaxWidth()) {
                     Text("PCに接続")
                 } else Button(onClick = {
@@ -605,18 +547,6 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, snapshot: CameraSnaps
             },
             confirmButton = { TextButton(onClick = { expandedProfile = null }) { Text("閉じる") } })
     }
-    if (showSettings) ScouterSettings(showFaceBoxes, if (detectedBoxes.isEmpty()) 0 else detectionCount,
-        "$status\n${pipeline.status}\n$performance\n※fpsは表示遅延そのものの計測値ではありません。",
-        analysisEnabled = analysisEnabled,
-        onAnalysisChanged = {
-            analysisEnabled = it
-            if (!it) { conversations.disable(); pipeline.setRunning(false); detectedBoxes = emptyList() }
-            else pipeline.setRunning(true)
-        },
-        onBoxesChanged = { showFaceBoxes = it },
-        onConnection = { showSettings = false; onOpenConnection() },
-        onProfile = { showSettings = false; onOpenProfile() },
-        onReset = { conversations.disable(); resetVersion++; showSettings = false }, onDismiss = { showSettings = false })
 }
 
 private class SpatialRuntime {
@@ -625,12 +555,11 @@ private class SpatialRuntime {
     var cameraFrames = 0
     var lastCameraTimestamp = 0L
     var worldBoxes: List<WorldFaceBox> = emptyList()
-    var captureRequest: ((Result<android.graphics.Bitmap>) -> Unit)? = null
     var active = true
     var busy = false
     var lastAnalysis = 0L
     var nextNumber = 1
-    var resetVersion = 0
+    var generation = 0
     var sensorOrientation: Int? = null
     var lastRender = 0L
     var lastDetection = 0L

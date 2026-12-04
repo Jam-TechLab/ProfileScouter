@@ -41,7 +41,10 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
 
 ## Screens
 
-- Camera: small settings control at the upper right; compact lower control area.
+- Navigation: Camera / People / Settings are separate top-level destinations.
+  Profiles, including your own, belong under People. Settings contains connection,
+  recording duration and camera display preferences. No address fields in profile forms.
+- Camera: compact lower control area, no duplicate settings sheet.
   Recording is the primary action after connecting. Recognition pause/resume is
   secondary. Hide repetitive aiming instructions when profiles are present.
 - Spatial profile: name, optional affiliation, optional three-line conversation
@@ -54,9 +57,11 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   and fetch metadata are available under a secondary disclosure. Cache failure
   notices remain visible. Do not close scrollable history with a vertical swipe.
 - Registration: retain real form validation and the three-photo submission flow.
+  Use the same configured server as recognition and history. Existing people are
+  edited using their ID, never by registering again. The update API awaits PC implementation.
   X linking has an early, separate entry and is marked as being prepared.
 - X linking: explain the planned data use and browser authorization briefly.
-  The launch URL is configurable until the PC implementation is shared. Opening
+  The launch URL is configured in Settings until the PC implementation is shared. Opening
   the browser does not prove successful linking. There is no simulated success,
   account data, token exchange or invented backend endpoint.
 

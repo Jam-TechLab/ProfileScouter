@@ -1,15 +1,7 @@
 /*
- * アプリの起動、カメラ権限の確認、AR・接続設定・プロフィール登録の画面切り替えを担当する。
+ * カメラ・会った人・設定の3画面と、人物プロフィールの画面遷移を管理する。
  */
 package com.example.profilescouter
-
-import com.example.profilescouter.core.camera.CameraSnapshot
-import com.example.profilescouter.ui.connection.ConnectionPanel
-import com.example.profilescouter.ui.conversation.ConversationScreen
-import com.example.profilescouter.ui.conversation.ConversationViewModel
-import com.example.profilescouter.ui.registration.OwnProfileScreen
-import com.example.profilescouter.ui.scouter.SpatialScouter
-import com.example.profilescouter.ui.theme.ProfileScouterTheme
 
 import android.Manifest
 import android.content.Intent
@@ -33,9 +25,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.profilescouter.ui.connection.ConnectionPanel
+import com.example.profilescouter.ui.conversation.ConversationScreen
+import com.example.profilescouter.ui.conversation.ConversationViewModel
+import com.example.profilescouter.ui.registration.OwnProfileScreen
+import com.example.profilescouter.ui.scouter.SpatialScouter
+import com.example.profilescouter.ui.settings.SettingsScreen
+import com.example.profilescouter.ui.theme.ProfileScouterTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,71 +44,70 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class Screen(val label: String, val icon: Int) {
+    CAMERA("カメラ", R.drawable.ic_nav_camera),
+    PEOPLE("会った人", R.drawable.ic_nav_history),
+    SETTINGS("設定", R.drawable.ic_nav_settings)
+}
+
 @Composable
 private fun ScouterScreen(conversations: ConversationViewModel) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    fun permissionGranted() = ContextCompat.checkSelfPermission(
-        context, Manifest.permission.CAMERA
-    ) == PackageManager.PERMISSION_GRANTED
-    var granted by remember { mutableStateOf(permissionGranted()) }
-    var requested by rememberSaveable { mutableStateOf(false) }
-    val snapshot = remember { CameraSnapshot() }
-    var showConnection by remember { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    val display = remember { context.getSharedPreferences("scouter_display", 0) }
+    var showBoxes by rememberSaveable { mutableStateOf(display.getBoolean("boxes", false)) }
+    var analysisEnabled by rememberSaveable { mutableStateOf(display.getBoolean("analysis", true)) }
+    var screen by rememberSaveable { mutableStateOf(Screen.CAMERA) }
+    var showConnection by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
-    var showConversations by rememberSaveable { mutableStateOf(false) }
+    fun cameraGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(cameraGranted()) }
+    var requested by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = cameraGranted()
+            if (event == Lifecycle.Event.ON_STOP) conversations.foregroundEnded()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     if (showProfile) {
         OwnProfileScreen(onClose = { showProfile = false })
         return
     }
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted = it }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) granted = permissionGranted()
-            if (event == Lifecycle.Event.ON_STOP) conversations.foregroundEnded()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    BackHandler(enabled = showConversations) { showConversations = false }
+    BackHandler(enabled = screen != Screen.CAMERA) { screen = Screen.CAMERA }
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = !showConversations, onClick = { showConversations = false },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_camera), contentDescription = null) }, label = { Text("カメラ") })
-                NavigationBarItem(selected = showConversations, onClick = { showConnection = false; showConversations = true },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_history), contentDescription = null) }, label = { Text("会話履歴") })
+                Screen.entries.forEach { target ->
+                    NavigationBarItem(selected = screen == target, onClick = { screen = target },
+                        icon = { Icon(painterResource(target.icon), contentDescription = null) }, label = { Text(target.label) })
+                }
             }
         }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            if (showConversations) {
-                ConversationScreen(conversations)
-            } else if (granted) {
-                SpatialScouter(Modifier.fillMaxSize(), snapshot, onOpenConnection = { showConnection = true },
-                    onOpenProfile = { showProfile = true }, conversations = conversations)
-            } else {
-                Column(
-                    Modifier.align(Alignment.Center).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+            when (screen) {
+                Screen.PEOPLE -> ConversationScreen(conversations, onOwnProfile = { showProfile = true })
+                Screen.SETTINGS -> SettingsScreen(conversations, showBoxes, analysisEnabled,
+                    onConnection = { showConnection = true },
+                    onBoxesChanged = { showBoxes = it; display.edit().putBoolean("boxes", it).apply() },
+                    onAnalysisChanged = { analysisEnabled = it; display.edit().putBoolean("analysis", it).apply() })
+                Screen.CAMERA -> if (granted) SpatialScouter(Modifier.fillMaxSize(),
+                    showFaceBoxes = showBoxes, analysisEnabled = analysisEnabled,
+                    onEnableAnalysis = { analysisEnabled = true; display.edit().putBoolean("analysis", true).apply() },
+                    onOpenConnection = { screen = Screen.SETTINGS; showConnection = true }, conversations = conversations)
+                else Column(Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("カメラへのアクセス", style = MaterialTheme.typography.titleLarge)
-                    Text("スカウターの映像表示にカメラを使用します。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { showProfile = true }) { Text("マイプロフィールを登録") }
-                    Button(onClick = {
-                        requested = true
-                        launcher.launch(Manifest.permission.CAMERA)
-                    }) { Text("カメラを許可") }
+                    Text("人物の認識とAR表示にカメラを使用します。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { requested = true; launcher.launch(Manifest.permission.CAMERA) }) { Text("カメラを許可") }
                     if (requested) TextButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${context.packageName}")))
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                     }) { Text("アプリの設定を開く") }
                 }
             }
         }
     }
-    if (showConnection && granted) ConnectionPanel(snapshot, onDismiss = { showConnection = false })
+    if (showConnection) ConnectionPanel(onDismiss = { showConnection = false })
 }

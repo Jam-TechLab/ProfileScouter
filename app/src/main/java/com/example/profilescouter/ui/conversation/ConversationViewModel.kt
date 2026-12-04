@@ -93,6 +93,14 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
 
     fun avatar(person: Encounter) = repository.avatar(person.server, person.personId)
 
+    /** この端末の自分のプロフィールを、既存の人物IDへ紐付ける。DBへの新規登録はしない。 */
+    fun useAsOwnProfile(person: Encounter) {
+        getApplication<Application>().getSharedPreferences("own_profile", 0).edit()
+            .putLong("person_id", person.personId).putString("name", person.name)
+            .putString("department", person.affiliation).putString("description", person.bio)
+            .putString("photo_path", avatar(person).path).apply()
+    }
+
     fun cacheFace(server: String, profile: PersonProfile, jpeg: ByteArray) {
         val id = registeredPersonId(profile.userId) ?: return
         val normalized = runCatching { normalizeServerUrl(server) }.getOrNull() ?: return
@@ -139,8 +147,9 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
             val id = registeredPersonId(profile.userId)!!
             val index = encounters.indexOfFirst { it.personId == id }
             if (index < 0 || wall - encounters[index].lastSeen >= 10_000 || encounters[index].name != profile.displayName ||
-                encounters[index].server != normalized) {
-                val encounter = Encounter(id, profile.displayName, normalized, wall)
+                encounters[index].server != normalized || encounters[index].affiliation != profile.affiliation ||
+                encounters[index].bio != profile.bio) {
+                val encounter = Encounter(id, profile.displayName, normalized, wall, profile.affiliation, profile.bio)
                 if (index >= 0) encounters[index] = encounter else encounters.add(encounter)
                 dirty = true
             }

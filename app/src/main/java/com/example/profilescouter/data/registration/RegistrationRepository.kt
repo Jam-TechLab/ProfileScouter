@@ -18,6 +18,32 @@ internal class RegistrationRejected(message: String) : Exception(message)
 internal class RegistrationRepository(baseUrl: String) {
     private val base = normalizeServerUrl(baseUrl)
 
+    /** PC側の更新APIと合わせる仕様。新規登録APIへは送らない。 */
+    fun update(personId: Long, name: String, department: String, description: String) {
+        require(personId > 0)
+        validateRegistration(name, department, description)
+        val body = JSONObject().put("name", name.trim()).put("department", department.trim())
+            .put("description", description.trim()).toString().toByteArray(Charsets.UTF_8)
+        val connection = URI("$base/persons/$personId/profile").toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "PUT"
+            connection.connectTimeout = 5000; connection.readTimeout = 15000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            val input = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = input?.bufferedReader(Charsets.UTF_8)?.use { it.readTextLimited() }.orEmpty()
+            check(code in 200..299) { if (code == 404 || code == 405) "PC側のプロフィール更新APIが未対応、または人物が存在しません"
+                else "プロフィールを更新できませんでした（HTTP $code）" }
+            val json = JSONObject(response)
+            check(json.opt("updated") == true && json.getLong("person_id") == personId) { "プロフィールの更新結果を確認できませんでした" }
+        } finally { connection.disconnect() }
+    }
+
     fun register(name: String, department: String, description: String,
         photos: Map<FaceDirection, ByteArray>): Long {
         validateRegistration(name, department, description)

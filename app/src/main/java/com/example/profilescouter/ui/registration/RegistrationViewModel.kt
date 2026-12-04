@@ -10,7 +10,8 @@ import com.example.profilescouter.model.FaceDirection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,7 @@ internal sealed interface RegistrationState {
 }
 
 /** Activity-scoped: a configuration change must not start a second registration. */
-internal class RegistrationViewModel : ViewModel() {
+internal class RegistrationViewModel(application: Application) : AndroidViewModel(application) {
     var state: RegistrationState by mutableStateOf(RegistrationState.Ready)
         private set
 
@@ -37,14 +38,29 @@ internal class RegistrationViewModel : ViewModel() {
             state = RegistrationState.Failed("前回の登録結果を復元できませんでした", uncertain = true)
     }
 
-    fun submit(base: String, name: String, department: String, description: String, paths: List<String>) {
+    fun submit(base: String, name: String, department: String, description: String, paths: List<String>, personId: Long? = null) {
         if (state == RegistrationState.Sending || state is RegistrationState.Done) return
         state = RegistrationState.Sending
         viewModelScope.launch {
             try {
                 val id = withContext(Dispatchers.IO) {
-                    val photos = FaceDirection.entries.associateWith { File(paths[it.ordinal]).readBytes() }
-                    RegistrationRepository(base).register(name, department, description, photos)
+                    val repository = RegistrationRepository(base)
+                    val registeredId = if (personId != null) {
+                        repository.update(personId, name, department, description); personId
+                    } else {
+                        val photos = FaceDirection.entries.associateWith { File(paths[it.ordinal]).readBytes() }
+                        repository.register(name, department, description, photos)
+                    }
+                    val context = getApplication<Application>()
+                    context.getSharedPreferences("own_profile", 0).edit().putLong("person_id", registeredId)
+                        .putString("name", name.trim()).putString("department", department.trim())
+                        .putString("description", description.trim()).apply()
+                    if (personId == null) runCatching {
+                        File(paths[FaceDirection.FRONT.ordinal]).copyTo(File(context.noBackupFilesDir, "own-profile.jpg"), overwrite = true)
+                        context.getSharedPreferences("own_profile", 0).edit()
+                            .putString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).apply()
+                    }
+                    registeredId
                 }
                 state = RegistrationState.Done(id)
             } catch (exception: CancellationException) { throw exception }
@@ -54,7 +70,7 @@ internal class RegistrationViewModel : ViewModel() {
                     is java.net.SocketTimeoutException -> "応答がタイムアウトしました"
                     else -> exception.message ?: "登録結果を確認できませんでした"
                 }
-                state = RegistrationState.Failed(message, exception !is RegistrationRejected)
+                state = RegistrationState.Failed(message, personId == null && exception !is RegistrationRejected)
             }
         }
     }

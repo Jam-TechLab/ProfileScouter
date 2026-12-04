@@ -4,7 +4,8 @@
 package com.example.profilescouter.model
 
 
-internal data class Encounter(val personId: Long, val name: String, val server: String, val lastSeen: Long) {
+internal data class Encounter(val personId: Long, val name: String, val server: String, val lastSeen: Long,
+    val affiliation: String = "", val bio: String = "") {
     val key: String get() = "$server|$personId"
 }
 internal fun uniqueEncounters(people: List<Encounter>): List<Encounter> =

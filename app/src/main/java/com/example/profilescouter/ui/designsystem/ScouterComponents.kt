@@ -24,9 +24,9 @@ internal object ScouterSpace {
     val xl = 32.dp
 }
 
-/** 長い履歴はドラッグで閉じない画面に表示し、縦操作を本文のスクロールに使う。 */
+/** 一覧・履歴・設定の共通ページ。縦操作は本文のスクロールに使う。 */
 @Composable
-internal fun ScouterHistoryPage(title: String, subtitle: String,
+internal fun ScouterPage(title: String, subtitle: String,
     content: @Composable ColumnScope.() -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {

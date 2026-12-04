@@ -1,10 +1,10 @@
 /*
- * 会話録音の許可・開始停止、送信待ちの再送、会った人と共有会話履歴を表示する。
+ * 自分と会った人の一覧、人物プロフィール、共有会話履歴、音声送信の状況を表示する。
  */
 package com.example.profilescouter.ui.conversation
 
 import com.example.profilescouter.model.Encounter
-import com.example.profilescouter.ui.designsystem.ScouterHistoryPage
+import com.example.profilescouter.ui.designsystem.ScouterPage
 import com.example.profilescouter.ui.designsystem.ScouterNotice
 import com.example.profilescouter.ui.designsystem.ScouterSpace
 
@@ -13,8 +13,6 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,28 +22,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private fun conversationTime(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
 
 @Composable
-internal fun ConversationScreen(model: ConversationViewModel) {
+internal fun ConversationScreen(model: ConversationViewModel, onOwnProfile: () -> Unit) {
+    val context = LocalContext.current
+    val ownProfile = context.getSharedPreferences("own_profile", 0)
+    val ownId = ownProfile.getLong("person_id", 0)
     LaunchedEffect(Unit) { model.refreshEncounters() }
     var person by remember { mutableStateOf<Encounter?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var resendId by remember { mutableStateOf<String?>(null) }
     var showPending by remember { mutableStateOf(false) }
-    var showRecording by remember { mutableStateOf(false) }
     var showConnection by remember(person?.personId) { mutableStateOf(false) }
     BackHandler(enabled = person != null) { person = null }
-    ScouterHistoryPage(person?.name ?: "会った人", if (person == null) "相手を選ぶと、これまでの会話を確認できます。"
-        else "この人の会話履歴。他の端末で記録した会話も含みます。") {
+    ScouterPage(person?.name ?: "会った人", if (person == null) "相手を選ぶと、プロフィールと会話履歴を確認できます。"
+        else "プロフィールと共有の会話履歴。他の端末で記録した会話も含みます。") {
         if (person == null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("最近会った人", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -56,50 +58,21 @@ internal fun ConversationScreen(model: ConversationViewModel) {
             if (model.avatarErrors.isNotEmpty()) ScouterNotice(
                 "顔写真を保存できない人物がいます。カメラでもう一度認識してください。\n${model.avatarErrors.values.first()}", isError = true)
             if (model.encounters.isEmpty()) Text("カメラで人物を認識すると、ここに追加されます。")
-            model.encounters.sortedByDescending { it.lastSeen }.chunked(3).forEach { entries ->
+            val people = listOf<Encounter?>(null) +
+                model.encounters.filter { it.personId != ownId }.sortedByDescending { it.lastSeen }
+            people.chunked(3).forEach { entries ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                     entries.forEach { entry ->
-                        PersonAvatar(entry, model, Modifier.weight(1f)) { person = entry; model.loadHistory(entry) }
+                        if (entry == null) PersonTile(ownProfile.getString("name", "").orEmpty().ifBlank { "自分" },
+                            ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty(),
+                            model.avatarRevision, Modifier.weight(1f),
+                            isOwn = true, onClick = onOwnProfile)
+                        else PersonAvatar(entry, model, Modifier.weight(1f)) { person = entry; model.loadHistory(entry) }
                     }
                     repeat(3 - entries.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             HorizontalDivider()
-            TextButton(onClick = { showRecording = !showRecording }) {
-                Text(if (showRecording) "録音設定を閉じる" else "録音設定")
-            }
-            if (showRecording) {
-            ScouterNotice(model.recordingLabel)
-            model.recordingPersonId?.let { Text("録音対象：人物ID $it", style = MaterialTheme.typography.labelMedium) }
-            if (model.uploadStatus.isNotBlank()) Text(model.uploadStatus, style = MaterialTheme.typography.bodySmall)
-            if (model.uploadingId != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (model.recordingName != null) {
-                OutlinedButton(onClick = { model.disable() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("録音を終了して送信")
-                }
-            }
-            if (model.lastRecording.isNotBlank()) Text("直前の録音\n${model.lastRecording}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("録音を相手に伝えてから開始してください。画面を消す・アプリを切り替えると録音は停止します。",
-                style = MaterialTheme.typography.bodyMedium)
-            Text("録音を始めるときはカメラ画面へ戻り、「会話録音を開始」を押してください。")
-            Text("「PCで認識」で人物IDが分かった1人が対象です。録音中はAR画面にも表示します。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (model.recordingName == null) {
-                Text("顔を見失ってから送信するまで：${model.graceSeconds}秒")
-                Text("一時的に顔が外れても録音を続けます。別の人物や複数の顔を認識した場合は区切ります。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                    listOf(10, 30, 60, 120).forEach { seconds -> FilterChip(selected = model.graceSeconds == seconds,
-                        onClick = { model.configure(seconds, model.maxMinutes) }, label = { Text(if (seconds < 60) "${seconds}秒" else "${seconds / 60}分") }) }
-                }
-                Text("1ファイルの上限：${model.maxMinutes}分（続けて見えていれば次の録音を開始）")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                    listOf(1, 3, 5, 10).forEach { minutes -> FilterChip(selected = model.maxMinutes == minutes,
-                        onClick = { model.configure(model.graceSeconds, minutes) }, label = { Text("${minutes}分") }) }
-                }
-            }
-            }
             if (model.pending.isNotEmpty()) TextButton(onClick = { showPending = !showPending }) {
                 Text(if (showPending) "送信状況・エラーを閉じる" else "送信状況・エラー（${model.pending.size}件）")
             }
@@ -127,11 +100,25 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                     }
             }
         } else {
-            val selected = person!!
+            val selected = model.encounters.firstOrNull { it.personId == person!!.personId } ?: person!!
             Row {
                 TextButton(onClick = { person = null }) { Text("一覧へ戻る") }
                 TextButton(onClick = { model.loadHistory(selected) }, enabled = !model.historyLoading) { Text("更新") }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                Text("プロフィール", style = MaterialTheme.typography.titleMedium)
+                if (selected.affiliation.isNotBlank()) Text(selected.affiliation, style = MaterialTheme.typography.bodyMedium)
+                Text(selected.bio.ifBlank { "保存済みのプロフィールはありません。もう一度カメラで認識すると更新されます。" },
+                    style = MaterialTheme.typography.bodyLarge)
+                Text("最後に認識したときの情報", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    model.useAsOwnProfile(selected)
+                    onOwnProfile()
+                }) { Text("自分のプロフィールとして使う") }
+            }
+            HorizontalDivider()
+            Text("会話履歴", style = MaterialTheme.typography.titleMedium)
             model.historyError?.let {
                 if (model.historyFetchedAt != null) ScouterNotice("更新できなかったため、保存済みの履歴を表示しています。")
                 else ScouterNotice(it, isError = true)
@@ -178,8 +165,12 @@ internal fun ConversationScreen(model: ConversationViewModel) {
 
 @Composable
 private fun PersonAvatar(person: Encounter, model: ConversationViewModel, modifier: Modifier, onClick: () -> Unit) {
-    val path = model.avatar(person).absolutePath
-    val revision = model.avatarRevision
+    PersonTile(person.name, model.avatar(person).absolutePath, model.avatarRevision, modifier, onClick = onClick)
+}
+
+@Composable
+private fun PersonTile(name: String, path: String, revision: Int, modifier: Modifier,
+    isOwn: Boolean = false, onClick: () -> Unit) {
     val bitmap by produceState<Bitmap?>(null, path, revision) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
     }
@@ -190,12 +181,14 @@ private fun PersonAvatar(person: Encounter, model: ConversationViewModel, modifi
             verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
             Surface(Modifier.size(72.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 val image = bitmap
-                if (image != null) Image(image.asImageBitmap(), "${person.name}の顔写真", Modifier.fillMaxSize().clip(CircleShape),
+                if (image != null) Image(image.asImageBitmap(), "${name}の顔写真", Modifier.fillMaxSize().clip(CircleShape),
                     contentScale = ContentScale.Crop)
-                else Box(contentAlignment = Alignment.Center) { Text(person.name.take(1), style = MaterialTheme.typography.headlineSmall) }
+                else Box(contentAlignment = Alignment.Center) { Text(name.take(1), style = MaterialTheme.typography.headlineSmall) }
             }
-            Text(person.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall,
+            Text(name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (isOwn && name != "自分") Text("自分", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

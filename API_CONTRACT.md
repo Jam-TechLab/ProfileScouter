@@ -199,3 +199,61 @@ PCが準備できたら「PCに接続」でベースURLを保存・接続確認�
 
 音声は同じベースURLの `POST /conversations`、履歴は `GET /persons/{person_id}/conversations`。
 詳細は [CONVERSATIONS.md](CONVERSATIONS.md) とPC担当向けREADMEを参照。
+
+## プロフィール更新API（2026-12-04、PC側は実装待ち）
+
+Androidの「会った人 → 自分 → プロフィールを編集」が使う接続仕様。
+顔認識・履歴・新規登録・更新は、「設定 → PCに接続」の同じベースURLを使う。
+従来の新規登録 `POST /register` は維持する。編集時はこれを呼ばない。
+
+### リクエスト
+
+`PUT /persons/{person_id}/profile`
+
+`Content-Type: application/json; charset=utf-8`
+
+```json
+{
+  "name": "表示名",
+  "department": "所属",
+  "description": "自己紹介"
+}
+```
+
+- person_idは既存の正の整数。必ずこのIDの行をUPDATEし、人物をINSERTしない。
+- nameは前後空白除去後1〜100字。departmentは0〜100字、descriptionは0〜1000字。
+- 空文字はその項目を空にする指定。同じ内容の再送は同じ状態になる。
+- 画像・特徴量・人物ID・会話履歴は変更しない。自己紹介を会話要約の履歴へ追加しない。
+- DBのdepartment/descriptionと、認識応答のaffiliation/bioの対応に注意する。
+  bioへ最新会話要約を返す既存処理がある場合、そのルールと過去の会話を保持する。
+
+### 成功応答
+
+保存を確定してからHTTP 200、application/jsonで返す。
+
+```json
+{"updated": true, "person_id": 123}
+```
+
+person_idはリクエストのIDと一致させる。HTMLページやリダイレクトは成功応答としない。
+Androidは成功確認後にだけ、端末内の自分のプロフィールを更新する。
+
+### 失敗
+
+- 400または422：入力不正。
+- 404：対象人物が存在しない。新しい人物を作る処理に切り替えない。
+- 500/503：DB等の処理失敗。
+- 例：`{"detail":"Registered person not found"}`。
+
+本人確認・更新権限はPC側のアカウント連携仕様と合わせる。
+Androidの「自分のプロフィールとして使う」は端末内の表示上の紐付けであり、本人認証の証明にはしない。
+今回のクライアントには未共有のログイン資格情報や架空の認証APIを追加していない。
+
+### PC担当の確認手順
+
+1. 既存の人物IDを1つ用意し、上のPUTで3項目を変更する。
+2. 同じIDのまま内容が変わり、人物数・顔特徴量・会話履歴が変わらないことを確認する。
+3. 同じPUTを再送しても人物が増えないことを確認する。
+4. Androidで名前・所属・自己紹介を編集して保存し、次の顔認識にも変更が反映されることを確認する。
+
+現時点でAndroidはこの仕様のPUTを送れるが、実際のPCとの更新成功は未確認。

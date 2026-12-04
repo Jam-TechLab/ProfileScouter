@@ -31,8 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -45,12 +43,15 @@ import java.io.File
 internal fun OwnProfileScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val model = remember(context) { ViewModelProvider(context as ComponentActivity)[RegistrationViewModel::class.java] }
-    val preferences = remember { context.getSharedPreferences("registration_connection", 0) }
+    val preferences = remember { context.getSharedPreferences("server_connection", 0) }
+    val ownProfile = remember { context.getSharedPreferences("own_profile", 0) }
+    val personId = remember { ownProfile.getLong("person_id", 0).takeIf { it > 0 } }
     val scope = rememberCoroutineScope()
-    var address by rememberSaveable { mutableStateOf(preferences.getString("base_url", "").orEmpty().removePrefix("http://")) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var department by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
+    val address = preferences.getString("base_url", "").orEmpty()
+    var editing by rememberSaveable { mutableStateOf(personId == null) }
+    var name by rememberSaveable { mutableStateOf(ownProfile.getString("name", "").orEmpty()) }
+    var department by rememberSaveable { mutableStateOf(ownProfile.getString("department", "").orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(ownProfile.getString("description", "").orEmpty()) }
     var photos by rememberSaveable { mutableStateOf(arrayListOf("", "", "")) }
     var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDirection by rememberSaveable { mutableIntStateOf(0) }
@@ -75,7 +76,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     fun leave() { if (!busy) { clearPhotos(); model.reset(); onClose() } }
     fun close() {
         if (!busy) {
-            if (state is RegistrationState.Done || (name.isBlank() && department.isBlank() &&
+            if (!editing || state is RegistrationState.Done || (name.isBlank() && department.isBlank() &&
                     description.isBlank() && photos.all { it.isEmpty() })) leave()
             else confirmLeave = true
         }
@@ -123,45 +124,52 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     }
     fun validate() {
         validateRegistration(name, department, description)
+        require(address.isNotBlank()) { "「設定 → PCに接続」で接続先を指定してください" }
         normalizeServerUrl(address)
-        require(photos.all { it.isNotEmpty() && File(it).isFile }) { "正面・左側面・右側面をすべて撮影してください" }
+        if (personId == null) require(photos.all { it.isNotEmpty() && File(it).isFile }) { "正面・左側面・右側面をすべて撮影してください" }
     }
     fun submit() {
         try {
             validate()
             val base = normalizeServerUrl(address)
-            preferences.edit().putString("base_url", base).apply()
             error = null; submitted = true
-            model.submit(base, name, department, description, photos.toList())
+            model.submit(base, name, department, description, photos.toList(), personId)
         } catch (exception: Exception) { error = exception.message }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            TopAppBar(title = { Text(if (state is RegistrationState.Done) "登録完了" else "プロフィール登録") },
+            TopAppBar(title = { Text(if (state is RegistrationState.Done) "保存完了" else if (personId != null) "自分のプロフィール" else "プロフィール登録") },
                 navigationIcon = { TextButton(enabled = !busy, onClick = {
                     if (step == 1 && state !is RegistrationState.Done) step = 0 else close()
                 }) { Text("戻る") } })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScouterSpace.lg),
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
-                if (state is RegistrationState.Done) {
-                    Text("登録できました", style = MaterialTheme.typography.headlineMedium)
-                    ScouterNotice("登録ID：${state.personId}\nプロフィールと3方向の顔写真をPCへ登録しました。")
+                if (personId != null && !editing) {
+                    RegistrationPhotoPreview(ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path)
+                        .orEmpty().takeIf { File(it).isFile }.orEmpty(), "自分")
+                    Text(name, style = MaterialTheme.typography.titleLarge)
+                    if (department.isNotBlank()) Text(department, style = MaterialTheme.typography.bodyMedium)
+                    if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyLarge)
+                    Text("この端末で登録したプロフィール", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）", onClick = { showXConnection = true })
+                } else if (state is RegistrationState.Done) {
+                    Text(if (personId == null) "登録できました" else "更新できました", style = MaterialTheme.typography.headlineMedium)
+                    ScouterNotice(if (personId == null) "プロフィールと3方向の顔写真をPCへ登録しました。" else "同じ人物IDのプロフィールを更新しました。")
                     Text("登録した人をカメラで認識するには、PC側の認識処理がこのDBを参照する必要があります。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(if (step == 0) "プロフィールと顔写真" else "登録内容の確認",
                         style = MaterialTheme.typography.titleMedium)
-                    Text("顔写真3枚とプロフィールを、指定したPCへ送信して登録します。",
+                    Text(if (personId == null) "プロフィールと3方向の顔写真を登録します。" else "名前・所属・自己紹介を編集します。更新機能は準備中です。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (personId == null) Text("登録済みの人は、人物詳細の「自分のプロフィールとして使う」から選べます。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (step == 0 && !busy) ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）",
                         onClick = { showXConnection = true })
                     if (step == 0) {
-                        OutlinedTextField(address, { address = it }, enabled = !busy, singleLine = true,
-                            label = { Text("登録先PCのアドレス") }, placeholder = { Text("192.168.1.10:5000") },
-                            supportingText = { Text("http:// は省略できます。認識用とは別の接続先です。") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(name, { if (it.length <= 100) name = it }, enabled = !busy, singleLine = true,
                             label = { Text("氏名 *") }, supportingText = { Text("${name.length}/100") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(department, { if (it.length <= 100) department = it }, enabled = !busy, singleLine = true,
@@ -170,9 +178,9 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                             label = { Text("自己紹介") }, supportingText = { Text("${description.length}/1000") },
                             minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
                     } else {
-                        ScouterNotice("登録先：${normalizeServerUrl(address)}\n氏名：${name.trim()}\n所属：${department.trim().ifBlank { "未入力" }}\n${description.trim()}")
+                        ScouterNotice("氏名：${name.trim()}\n所属：${department.trim().ifBlank { "未入力" }}\n${description.trim()}")
                     }
-                    FaceDirection.entries.forEach { direction ->
+                    if (personId == null) FaceDirection.entries.forEach { direction ->
                         ScouterSection(direction.label) {
                             Column(Modifier.padding(ScouterSpace.md), verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                                 RegistrationPhotoPreview(photos[direction.ordinal], direction.label)
@@ -186,7 +194,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    Text("撮影はカメラアプリで行います。必要に応じてインカメラへ切り替えてください。左右は本人を基準にしています。",
+                    if (personId == null) Text("撮影はカメラアプリで行います。必要に応じてインカメラへ切り替えてください。左右は本人を基準にしています。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state is RegistrationState.Failed) ScouterNotice(state.message +
                         if (state.uncertain) "\nPC側で登録済みの可能性があります。再送する前に登録状況を確認してください。" else "", isError = true)
@@ -203,11 +211,13 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
             }
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(ScouterSpace.lg), onClick = {
                 if (state is RegistrationState.Done) leave()
+                else if (personId != null && !editing) editing = true
                 else if (step == 0) {
                     try { validate(); error = null; step = 1 } catch (exception: Exception) { error = exception.message }
                 } else if (state is RegistrationState.Failed && state.uncertain) confirmRetry = true
                 else submit()
-            }) { Text(if (state is RegistrationState.Done) "ARへ戻る" else if (step == 0) "内容を確認" else "この内容でPCへ登録") }
+            }) { Text(if (state is RegistrationState.Done) "会った人へ戻る" else if (personId != null && !editing) "プロフィールを編集"
+                else if (step == 0) "内容を確認" else if (personId == null) "この内容で登録" else "変更を保存") }
         }
     }
     if (showXConnection) XConnectionDialog(onDismiss = { showXConnection = false })

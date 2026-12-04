@@ -14,8 +14,70 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class RegistrationClientTest {
+    @Test fun updatesExistingPersonWithoutRegisteringAgain() {
+        updateServer(200, """{"updated":true,"person_id":123}""") { client, received ->
+            client.update(123, " 名前 ", "所属", "自己紹介")
+            val (headers, body) = received()
+            assertTrue(headers.startsWith("PUT /persons/123/profile HTTP/1.1"))
+            assertTrue(headers.contains("application/json"))
+            val json = JSONObject(body)
+            assertEquals(setOf("name", "department", "description"), json.keys().asSequence().toSet())
+            assertEquals("名前", json.getString("name"))
+            assertEquals("所属", json.getString("department"))
+            assertEquals("自己紹介", json.getString("description"))
+        }
+    }
+
+    @Test fun differentPersonUpdateReceiptIsRejected() {
+        updateServer(200, """{"updated":true,"person_id":999}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.update(123, "名前", "", "") }
+            received()
+        }
+    }
+
+    @Test fun unsupportedUpdateDoesNotFallBackToNewRegistration() {
+        updateServer(405, """{"detail":"Method Not Allowed"}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.update(123, "名前", "", "") }
+            assertTrue(received().first.startsWith("PUT /persons/123/profile HTTP/1.1"))
+        }
+    }
+
+    private fun updateServer(status: Int, response: String,
+        block: (RegistrationRepository, () -> Pair<String, String>) -> Unit) {
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 5000
+        val executor = Executors.newSingleThreadExecutor()
+        val received = executor.submit<Pair<String, String>> {
+            server.accept().use { socket ->
+                socket.soTimeout = 5000
+                val input = DataInputStream(socket.getInputStream())
+                val headerBytes = ByteArrayOutputStream()
+                var tail = 0
+                while (true) {
+                    val byte = input.readUnsignedByte(); headerBytes.write(byte)
+                    tail = (tail shl 8) or byte
+                    if (tail == 0x0d0a0d0a) break
+                    check(headerBytes.size() < 16000)
+                }
+                val headers = headerBytes.toString("UTF-8")
+                val size = headers.lineSequence().first { it.startsWith("Content-Length:", true) }
+                    .substringAfter(':').trim().toInt()
+                val body = ByteArray(size); input.readFully(body)
+                val bytes = response.toByteArray(Charsets.UTF_8)
+                socket.getOutputStream().use {
+                    it.write("HTTP/1.1 $status Result\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    it.write(bytes)
+                }
+                headers to String(body, Charsets.UTF_8)
+            }
+        }
+        try { block(RegistrationRepository("127.0.0.1:${server.localPort}")) { received.get(5, TimeUnit.SECONDS) } }
+        finally { server.close(); executor.shutdownNow() }
+    }
+
     @Test fun postsThreePhotosAndJapaneseFieldsToRegister() {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         server.soTimeout = 5000

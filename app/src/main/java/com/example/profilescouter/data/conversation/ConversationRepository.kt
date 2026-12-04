@@ -129,7 +129,8 @@ internal class ConversationRepository(private val directory: File) {
         val list = read().optJSONArray("encounters") ?: return emptyList()
         return (0 until list.length()).mapNotNull { i -> runCatching {
             val j = list.getJSONObject(i)
-            Encounter(j.getLong("personId"), j.getString("name"), j.getString("server"), j.getLong("lastSeen"))
+            Encounter(j.getLong("personId"), j.getString("name"), j.getString("server"), j.getLong("lastSeen"),
+                j.optString("affiliation"), j.optString("bio"))
         }.getOrNull() }
     }
     fun pending(): List<PendingConversation> {
@@ -144,7 +145,8 @@ internal class ConversationRepository(private val directory: File) {
     }
     fun save(encounters: List<Encounter>, pending: List<PendingConversation>) {
         val json = JSONObject().put("encounters", JSONArray(encounters.map { p -> JSONObject()
-            .put("personId", p.personId).put("name", p.name).put("server", p.server).put("lastSeen", p.lastSeen) }))
+            .put("personId", p.personId).put("name", p.name).put("server", p.server).put("lastSeen", p.lastSeen)
+            .put("affiliation", p.affiliation).put("bio", p.bio) }))
             .put("pending", JSONArray(pending.map { p -> JSONObject().put("id", p.id).put("personId", p.personId)
                 .put("name", p.name).put("server", p.server).put("startedAt", p.startedAt)
                 .put("endedAt", p.endedAt).put("error", p.error ?: JSONObject.NULL)

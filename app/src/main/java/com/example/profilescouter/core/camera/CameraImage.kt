@@ -1,5 +1,5 @@
 /*
- * ARカメラからの静止画取得、画像の向きの計算、YUV画像の変換、JPEG化を担当する。
+ * カメラ画像の向きの計算、YUV画像の変換、JPEG化を担当する。
  */
 package com.example.profilescouter.core.camera
 
@@ -8,31 +8,8 @@ import android.graphics.*
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.Image
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-
-internal class CameraSnapshot {
-    var capture: (((Result<Bitmap>) -> Unit) -> Unit)? = null
-    var cancelCapture: (() -> Unit)? = null
-    @Volatile var stage: String = "未開始"
-    suspend fun bitmap(): Bitmap = try { withTimeout(15000) {
-        suspendCancellableCoroutine { continuation ->
-            val handler = capture
-            if (handler == null) continuation.resumeWithException(IllegalStateException("カメラの準備ができていません"))
-            else handler { result ->
-                if (continuation.isActive) result.fold(continuation::resume, continuation::resumeWithException)
-                else result.getOrNull()?.recycle()
-            }
-        }
-    } } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-        cancelCapture?.invoke()
-        throw IllegalStateException("画像取得がタイムアウトしました（$stage）。AR映像が動いているか確認してください。")
-    }
-}
 
 internal fun cameraImageRotation(context: Context, cameraId: String, displayRotation: Int?): Int {
     val sensor = context.getSystemService(CameraManager::class.java)
