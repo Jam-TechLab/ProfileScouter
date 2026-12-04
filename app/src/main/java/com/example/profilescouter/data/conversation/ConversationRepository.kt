@@ -5,9 +5,9 @@ package com.example.profilescouter.data.conversation
 
 import com.example.profilescouter.core.camera.bitmapToJpeg
 import com.example.profilescouter.model.ConversationEntry
+import com.example.profilescouter.model.Encounter
 import com.example.profilescouter.model.ConversationPage
 import com.example.profilescouter.model.CachedConversationHistory
-import com.example.profilescouter.model.Encounter
 import com.example.profilescouter.model.PendingConversation
 
 import android.content.Context
@@ -36,13 +36,13 @@ internal class ConversationRepository(private val directory: File) {
         if (latest != null) runCatching { saveHistory(item.server, item.personId, latest, append = false) }
         return latest?.entries?.firstOrNull() ?: uploaded
     }
-    suspend fun history(person: Encounter, before: String?) = withContext(Dispatchers.IO) {
-        val page = ConversationClient(person.server).history(person.personId, before)
+    suspend fun history(server: String, personId: Long, before: String?) = withContext(Dispatchers.IO) {
+        val page = ConversationClient(server).history(personId, before)
         ensureActive()
-        saveHistory(person.server, person.personId, page, append = before != null)
+        saveHistory(server, personId, page, append = before != null)
     }
-    suspend fun cachedHistory(person: Encounter) = withContext(Dispatchers.IO) {
-        readHistory(person.server, person.personId)
+    suspend fun cachedHistory(server: String, personId: Long) = withContext(Dispatchers.IO) {
+        readHistory(server, personId)
     }
     fun findResult(item: PendingConversation): ConversationEntry? {
         val entry = ConversationClient(item.server).findResult(item)

@@ -121,6 +121,8 @@ internal fun ConversationScreen(model: ConversationViewModel) {
                 TextButton(onClick = { person = null }) { Text("一覧へ戻る") }
                 TextButton(onClick = { model.loadHistory(selected) }, enabled = !model.historyLoading) { Text("更新") }
             }
+            if (model.historyServer.isNotBlank()) Text("接続先：${model.historyServer}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             model.historyFetchedAt?.let { time ->
                 Text("${if (model.historyFromCache) "保存済みの履歴" else "更新済み"} · 取得日時：${conversationTime(time)}",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

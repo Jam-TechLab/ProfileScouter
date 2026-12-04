@@ -33,16 +33,16 @@ class ConversationHistoryTest {
             val directory = files.newFolder()
             val person = Encounter(7, "テスト人物", base, 0)
             val repository = ConversationRepository(directory)
-            assertNull(repository.cachedHistory(person))
-            val received = repository.history(person, null)
+            assertNull(repository.cachedHistory(base, person.personId))
+            val received = repository.history(base, person.personId, null)
             assertTrue(received.fetchedAt > 0)
             disconnect()
             val reopened = ConversationRepository(directory)
-            assertEquals(received, reopened.cachedHistory(person))
-            assertEquals(summary, reopened.cachedHistory(person)!!.entries.single().summary)
-            try { reopened.history(person, null); fail("Offline refresh succeeded") }
+            assertEquals(received, reopened.cachedHistory(base, person.personId))
+            assertEquals(summary, reopened.cachedHistory(base, person.personId)!!.entries.single().summary)
+            try { reopened.history(base, person.personId, null); fail("Offline refresh succeeded") }
             catch (_: java.io.IOException) { }
-            assertEquals(received, reopened.cachedHistory(person))
+            assertEquals(received, reopened.cachedHistory(base, person.personId))
         }
     }
 
@@ -50,10 +50,10 @@ class ConversationHistoryTest {
         server(listOf(page(listOf(entry(2000))))) { base, _ ->
             val repository = ConversationRepository(files.newFolder())
             val person = Encounter(7, "テスト人物", base, 0)
-            repository.history(person, null)
-            assertNotNull(repository.cachedHistory(person))
-            assertNull(repository.cachedHistory(person.copy(personId = 8)))
-            assertNull(repository.cachedHistory(person.copy(server = "http://other-pc:8000")))
+            repository.history(base, person.personId, null)
+            assertNotNull(repository.cachedHistory(base, person.personId))
+            assertNull(repository.cachedHistory(base, 8))
+            assertNull(repository.cachedHistory("http://other-pc:8000", person.personId))
         }
     }
 
@@ -65,12 +65,12 @@ class ConversationHistoryTest {
         server(listOf(page(listOf(first, boundary), boundary.getString("conversation_id")), page(listOf(updated, oldest)))) { base, _ ->
             val repository = ConversationRepository(files.newFolder())
             val person = Encounter(7, "テスト人物", base, 0)
-            val latest = repository.history(person, null)
-            val all = repository.history(person, latest.next)
+            val latest = repository.history(base, person.personId, null)
+            val all = repository.history(base, person.personId, latest.next)
             assertEquals(listOf(4000L, 3000L, 2000L), all.entries.map { it.endedAt })
             assertEquals("更新後", all.entries[1].summary)
             assertNull(all.next)
-            assertEquals(all, repository.cachedHistory(person))
+            assertEquals(all, repository.cachedHistory(base, person.personId))
         }
     }
 
@@ -78,11 +78,22 @@ class ConversationHistoryTest {
         server(listOf(page(listOf(entry(2000))), page(emptyList()))) { base, _ ->
             val repository = ConversationRepository(files.newFolder())
             val person = Encounter(7, "テスト人物", base, 0)
-            assertEquals(1, repository.history(person, null).entries.size)
-            val refreshed = repository.history(person, null)
+            assertEquals(1, repository.history(base, person.personId, null).entries.size)
+            val refreshed = repository.history(base, person.personId, null)
             assertTrue(refreshed.entries.isEmpty())
-            assertNotNull(repository.cachedHistory(person))
-            assertEquals(refreshed, repository.cachedHistory(person))
+            assertNotNull(repository.cachedHistory(base, person.personId))
+            assertEquals(refreshed, repository.cachedHistory(base, person.personId))
+        }
+    }
+
+    @Test fun explicitlySelectedServerIsUsedInsteadOfTheEncounterAddress() {
+        server(listOf(page(listOf(entry(2000, "現在のPCの履歴"))))) { configuredServer, _ ->
+            val repository = ConversationRepository(files.newFolder())
+            val person = Encounter(7, "テスト人物", "http://old-pc:8000", 0)
+            val result = repository.history(configuredServer, person.personId, null)
+            assertEquals("現在のPCの履歴", result.entries.single().summary)
+            assertEquals(result, repository.cachedHistory(configuredServer, person.personId))
+            assertNull(repository.cachedHistory(person.server, person.personId))
         }
     }
 

@@ -30,6 +30,7 @@ import java.util.UUID
 internal class ConversationViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ConversationRepository(application)
     private val preferences = application.getSharedPreferences("conversation_settings", 0)
+    private val connectionPreferences = application.getSharedPreferences("server_connection", 0)
     private val policy = ConversationPolicy()
     var enabled by mutableStateOf(false); private set
     var status by mutableStateOf("会話録音は停止中"); private set
@@ -55,6 +56,7 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     var historyNext by mutableStateOf<String?>(null); private set
     var historyFetchedAt by mutableStateOf<Long?>(null); private set
     var historyFromCache by mutableStateOf(false); private set
+    var historyServer by mutableStateOf(""); private set
     private var historyKey: String? = null
     private var historyJob: Job? = null
     private var uploader: Job? = null
@@ -315,29 +317,39 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
     fun loadHistory(person: Encounter, more: Boolean = false) {
         if (more && historyLoading) return
         historyJob?.cancel()
-        if (historyKey != person.key) {
+        val server = runCatching {
+            normalizeServerUrl(connectionPreferences.getString("base_url", "").orEmpty())
+        }.getOrElse {
+            historyEntries = emptyList(); historyNext = null; historyFetchedAt = null
+            historyFromCache = false; historyKey = null; historyServer = ""; historyLoading = false
+            historyError = "「PCに接続」でPCのアドレスを設定してください"
+            return
+        }
+        val key = "$server|${person.personId}"
+        val append = more && historyKey == key
+        if (historyKey != key) {
             historyEntries = emptyList(); historyNext = null; historyFetchedAt = null; historyFromCache = false
         }
-        historyKey = person.key; historyLoading = true; historyError = null
-        val before = if (more) historyNext else null
+        historyKey = key; historyServer = server; historyLoading = true; historyError = null
+        val before = if (append) historyNext else null
         historyJob = viewModelScope.launch {
             try {
-                if (!more) repository.cachedHistory(person)?.let { cached ->
+                if (!append) repository.cachedHistory(server, person.personId)?.let { cached ->
                     historyEntries = cached.entries; historyNext = cached.next
                     historyFetchedAt = cached.fetchedAt; historyFromCache = true
                 }
-                val page = repository.history(person, before)
-                if (historyKey == person.key) {
+                val page = repository.history(server, person.personId, before)
+                if (historyKey == key) {
                     historyEntries = page.entries
                     historyNext = page.next
                     historyFetchedAt = page.fetchedAt; historyFromCache = false
                 }
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { if (historyKey == person.key) {
+            catch (error: Exception) { if (historyKey == key) {
                 historyError = error.message ?: "履歴を取得できませんでした"
                 historyFromCache = historyFetchedAt != null
             } }
-            finally { if (isActive && historyKey == person.key) historyLoading = false }
+            finally { if (isActive && historyKey == key) historyLoading = false }
         }
     }
 
