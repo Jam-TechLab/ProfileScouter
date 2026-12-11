@@ -31,6 +31,9 @@ internal class ConversationPolicy(var graceMs: Long = 10_000, var maxMs: Long = 
     var target: Long? = null; private set
     private var lastSeen = 0L
     private var started = 0L
+    /** 待機中の末尾を除いた送信対象の長さ。10秒以下なら送信しない。 */
+    fun sendDurationMs(recordingStartedAt: Long, stoppedAt: Long): Long? =
+        (minOf(lastSeen, stoppedAt) - recordingStartedAt).takeIf { it > 10_000L }
     fun reset() { target = null }
     fun observe(ids: Set<Long>, faceCount: Int, now: Long): RecordingDecision {
         if (faceCount > 1) return finish("複数の顔を検出したため終了")

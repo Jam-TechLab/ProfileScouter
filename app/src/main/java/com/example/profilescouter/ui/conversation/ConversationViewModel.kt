@@ -4,6 +4,7 @@
 package com.example.profilescouter.ui.conversation
 
 import com.example.profilescouter.core.network.normalizeServerUrl
+import com.example.profilescouter.core.audio.trimConversationAudio
 import com.example.profilescouter.data.conversation.AudioNotSentException
 import com.example.profilescouter.data.conversation.ConversationRepository
 import com.example.profilescouter.data.conversation.RegisteredPersonMissingException
@@ -205,14 +206,27 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
         recorder = null; active = null; recordingName = null
         val saved = try { current.stop(); true } catch (_: RuntimeException) { false }
         finally { current.release() }
-        val duration = SystemClock.elapsedRealtime() - activeElapsed
-        lastRecording = "${metadata.name} · ID ${metadata.personId} · ${duration / 1000}秒\n$reason"
-        if (!saved || duration < 1000 || repository.audio(metadata.id).length() == 0L) {
-            repository.audio(metadata.id).delete(); status = "短すぎる録音は送信せず終了しました"; return
+        val duration = policy.sendDurationMs(activeElapsed, SystemClock.elapsedRealtime())
+        val audio = repository.audio(metadata.id)
+        if (!saved || audio.length() == 0L) {
+            audio.delete(); status = "録音を保存できなかったため送信しませんでした"; return
         }
-        pending.add(metadata.copy(endedAt = metadata.startedAt + duration))
-        if (!persist()) return
-        status = "$reason。音声を送信します"; uploadWaiting()
+        if (duration == null) {
+            audio.delete()
+            lastRecording = "${metadata.name} · 待機時間を除いて10秒以下のため送信せず\n$reason"
+            status = "待機時間を除いた音声が10秒以下のため、送信しませんでした"
+            return
+        }
+        lastRecording = "${metadata.name} · ID ${metadata.personId} · ${duration / 1000}秒（末尾の待機時間を除外）\n$reason"
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { trimConversationAudio(audio, duration) }
+            } catch (error: CancellationException) { audio.delete(); throw error }
+            catch (_: Exception) { audio.delete(); status = "音声の末尾を整えられなかったため、送信しませんでした"; return@launch }
+            pending.add(metadata.copy(endedAt = metadata.startedAt + duration))
+            if (!persist()) return@launch
+            status = "$reason。末尾の待機時間を除いて送信します"; uploadWaiting()
+        }
     }
 
     fun retry(id: String, allowUnconfirmed: Boolean = false) {

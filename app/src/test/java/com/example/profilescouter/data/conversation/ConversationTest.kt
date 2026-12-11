@@ -20,6 +20,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTest {
+    @Test fun trailingGraceDoesNotExtendTheAudioSent() {
+        val p = ConversationPolicy(graceMs = 30_000)
+        p.observe(setOf(7), 1, 0)
+        p.observe(setOf(7), 1, 12_000)
+        assertTrue(p.tick(42_000) is RecordingDecision.Finish)
+        assertEquals(12_000L, p.sendDurationMs(0, 42_000))
+    }
+    @Test fun tenSecondsOrLessIsNotSentEvenAfterLongWait() {
+        listOf(6000L, 10_000L).forEach { seenUntil ->
+            val p = ConversationPolicy(graceMs = 120_000)
+            p.observe(setOf(7), 1, 0)
+            p.observe(setOf(7), 1, seenUntil)
+            assertTrue(p.tick(seenUntil + 120_000) is RecordingDecision.Finish)
+            assertNull(p.sendDurationMs(0, seenUntil + 120_000))
+        }
+    }
+    @Test fun manualStopAndExactThresholdUseRecordedTimeOnly() {
+        val p = ConversationPolicy()
+        p.observe(setOf(7), 1, 0)
+        p.observe(setOf(7), 1, 10_001)
+        p.reset() // 手動停止時も最後の認識時点を使う。
+        assertEquals(10_001L, p.sendDurationMs(0, 40_000))
+        assertNull(p.sendDurationMs(1, 40_000))
+        assertNull(p.sendDurationMs(0, 10_000))
+    }
+    @Test fun reacquiringTheSamePersonKeepsTheMiddleOfTheConversation() {
+        val p = ConversationPolicy(graceMs = 30_000)
+        p.observe(setOf(7), 1, 0)
+        p.observe(setOf(7), 1, 12_000)
+        p.observe(emptySet(), 0, 15_000)
+        p.observe(setOf(7), 1, 25_000)
+        assertTrue(p.tick(55_000) is RecordingDecision.Finish)
+        assertEquals(25_000L, p.sendDurationMs(0, 55_000))
+    }
     @Test fun longerGraceKeepsOneConversationButNeverMergesDifferentPeople() {
         val p = ConversationPolicy(graceMs = 120_000, maxMs = 600_000)
         p.observe(setOf(7), 1, 0)

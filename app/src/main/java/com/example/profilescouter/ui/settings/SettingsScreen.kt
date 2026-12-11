@@ -24,7 +24,7 @@ internal fun SettingsScreen(model: ConversationViewModel, showBoxes: Boolean, an
             Text("会話録音", style = MaterialTheme.typography.titleMedium)
             Text("相手に録音を伝えてから、カメラ画面で開始してください。画面を離れると録音は終了し、送信処理は続きます。",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("相手を見失ってから録音を終了するまで", style = MaterialTheme.typography.titleSmall)
+            Text("相手を見失ってから送信するまで", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                 listOf(10, 30, 60, 120).forEach { seconds ->
                     FilterChip(selected = model.graceSeconds == seconds,
@@ -32,6 +32,8 @@ internal fun SettingsScreen(model: ConversationViewModel, showBoxes: Boolean, an
                         label = { Text(if (seconds < 60) "${seconds}秒" else "${seconds / 60}分") })
                 }
             }
+            Text("最後に相手を認識した後の待機音声は送信しません。待機時間を除いて10秒以下なら送信せずに終了します。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("1回の録音の長さ", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                 listOf(1, 3, 5, 10).forEach { minutes ->
