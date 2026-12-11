@@ -8,7 +8,6 @@ import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.validateRegistration
 import com.example.profilescouter.ui.designsystem.ScouterNotice
-import com.example.profilescouter.ui.designsystem.ScouterSection
 import com.example.profilescouter.ui.designsystem.ScouterSpace
 import com.example.profilescouter.ui.designsystem.ScouterIconButton
 import com.example.profilescouter.R
@@ -23,6 +22,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -69,6 +72,8 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     val state = model.state
     val busy = preparing || state == RegistrationState.Sending || model.xBusy
     val needsX = personId == null && !model.xAuthenticated
+    val scroll = rememberScrollState()
+    LaunchedEffect(step, needsX, editing) { scroll.scrollTo(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, model) {
         val observer = LifecycleEventObserver { _, event ->
@@ -95,7 +100,14 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
             else confirmLeave = true
         }
     }
-    BackHandler { if (step == 1 && !busy && state !is RegistrationState.Done) step = 0 else close() }
+    fun back() {
+        if (busy) return
+        if (editing && !needsX && step > 0 && state !is RegistrationState.Done) {
+            step = if (personId != null) 0 else step - 1
+            error = null
+        } else close()
+    }
+    BackHandler { back() }
     LaunchedEffect(Unit) {
         if (submitted && model.state == RegistrationState.Ready) model.markInterrupted()
     }
@@ -126,12 +138,12 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) showCamera = true else error = "顔写真の撮影にはカメラの許可が必要です"
     }
-    fun validate() {
+    fun validate(requirePhotos: Boolean = true) {
         validateRegistration(name, department, description)
         require(address.isNotBlank()) { "「設定 → PCに接続」で接続先を指定してください" }
         normalizeServerUrl(address)
         if (personId == null) require(model.xAuthenticated) { "先にXと連携してください" }
-        if (personId == null) require(photos.all { it.isNotEmpty() && File(it).isFile }) { "正面・左側面・右側面をすべて撮影してください" }
+        if (personId == null && requirePhotos) require(photos.all { it.isNotEmpty() && File(it).isFile }) { "3方向の写真を撮影してください" }
     }
     fun submit() {
         try {
@@ -146,72 +158,83 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             TopAppBar(title = { Text(if (state is RegistrationState.Done) "保存完了" else if (personId != null) "自分のプロフィール" else "プロフィール登録") },
-                navigationIcon = { ScouterIconButton(R.drawable.ic_back, "戻る", enabled = !busy, onClick = {
-                    if (step == 1 && state !is RegistrationState.Done) step = 0 else close()
-                }) })
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScouterSpace.lg),
-                verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
+                navigationIcon = { ScouterIconButton(R.drawable.ic_back, "戻る", enabled = !busy, onClick = ::back) })
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = ScouterSpace.lg),
+                verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
+                if (editing && state !is RegistrationState.Done) RegistrationProgress(
+                    if (personId == null) listOf("X連携", "プロフィール", "顔写真", "確認") else listOf("プロフィール", "確認"),
+                    if (personId == null) { if (needsX) 0 else step + 1 } else if (step == 0) 0 else 1)
                 if (personId != null && !editing) {
-                    RegistrationPhotoPreview(ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path)
-                        .orEmpty().takeIf { File(it).isFile }.orEmpty(), "自分")
-                    Text(name, style = MaterialTheme.typography.titleLarge)
-                    if (department.isNotBlank()) Text(department, style = MaterialTheme.typography.bodyMedium)
-                    if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyLarge)
-                    Text("この端末で登録したプロフィール", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ProfileReview(name, department, description,
+                        ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty())
                     ownProfile.getString("x_username", null)?.let { Text("X：@$it", style = MaterialTheme.typography.bodyMedium) }
                 } else if (state is RegistrationState.Done) {
-                    Text(if (personId == null) "登録できました" else "更新できました", style = MaterialTheme.typography.headlineMedium)
-                    ScouterNotice(if (personId == null) "プロフィールと3方向の顔写真をPCへ登録しました。" else "同じ人物IDのプロフィールを更新しました。")
-                    Text("登録した人をカメラで認識するには、PC側の認識処理がこのDBを参照する必要があります。",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(40.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Text(if (personId == null) "登録しました" else "保存しました", style = MaterialTheme.typography.titleLarge)
+                    Text(name, style = MaterialTheme.typography.bodyLarge)
                 } else if (needsX) {
                     XRegistrationSection(model, ::beginX, onApply = { _, _ -> })
-                    Text("登録済みの人は、人物詳細の「自分のプロフィールとして使う」から選べます。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    error?.let { ScouterNotice(it, isError = true) }
                 } else {
-                    Text(if (step == 0) "プロフィールと顔写真" else "登録内容の確認",
-                        style = MaterialTheme.typography.titleMedium)
-                    Text(if (personId == null) "プロフィールと3方向の顔写真を登録します。" else "名前・所属・自己紹介を編集します。更新機能は準備中です。",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (personId == null) Text("登録済みの人は、人物詳細の「自分のプロフィールとして使う」から選べます。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (personId == null && step == 0) XRegistrationSection(model, ::beginX, onApply = { xName, xBio ->
-                        name = xName.take(100); description = xBio.take(1000)
-                    })
-                    if (personId == null && step == 1) model.xUser?.let { Text("連携アカウント：@${it.username}", style = MaterialTheme.typography.bodyMedium) }
                     if (step == 0) {
+                        if (personId == null) XRegistrationSection(model, ::beginX, onApply = { xName, xBio ->
+                            name = xName.take(100); description = xBio.take(1000)
+                        })
                         OutlinedTextField(name, { if (it.length <= 100) name = it }, enabled = !busy, singleLine = true,
-                            label = { Text("氏名 *") }, supportingText = { Text("${name.length}/100") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("名前（必須）") },
+                            supportingText = if (name.length >= 90) ({ Text("${name.length}/100") }) else null,
+                            modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(department, { if (it.length <= 100) department = it }, enabled = !busy, singleLine = true,
-                            label = { Text("所属・部署") }, supportingText = { Text("${department.length}/100") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("所属") },
+                            supportingText = if (department.length >= 90) ({ Text("${department.length}/100") }) else null,
+                            modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(description, { if (it.length <= 1000) description = it }, enabled = !busy,
-                            label = { Text("自己紹介") }, supportingText = { Text("${description.length}/1000") },
-                            minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        ScouterNotice("氏名：${name.trim()}\n所属：${department.trim().ifBlank { "未入力" }}\n${description.trim()}")
-                    }
-                    if (personId == null) FaceDirection.entries.forEach { direction ->
-                        ScouterSection(direction.label) {
-                            Column(Modifier.padding(ScouterSpace.md), verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                                RegistrationPhotoPreview(photos[direction.ordinal], direction.label)
-                                Text(direction.guide, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (step == 0) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            label = { Text("自己紹介") },
+                            supportingText = if (description.length >= 900) ({ Text("${description.length}/1000") }) else null,
+                            minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                        if (personId != null) ScouterNotice("プロフィール更新はPC側の対応待ちです。")
+                    } else if (step == 1 && personId == null) {
+                        Text("3方向の顔を撮影", style = MaterialTheme.typography.titleLarge)
+                        Text("向きの枠をタップして撮影します。", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                            FaceDirection.entries.forEach { direction ->
+                                RegistrationPhotoTile(direction, photos[direction.ordinal], Modifier.weight(1f), enabled = !busy) {
                                     pendingDirection = direction.ordinal
                                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showCamera = true
                                     else permission.launch(Manifest.permission.CAMERA)
-                                }) { Text(if (photos[direction.ordinal].isEmpty()) "この向きで撮影" else "撮り直す") }
+                                }
                             }
                         }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            val count = photos.count { it.isNotEmpty() }
+                            if (count == 3) Icon(painterResource(R.drawable.ic_check), contentDescription = null,
+                                modifier = Modifier.size(20.dp))
+                            Text(if (count == 3) "3枚とも撮影済み" else "$count / 3枚 撮影済み",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        Text(if (personId == null) "この内容で登録します" else "変更内容の確認", style = MaterialTheme.typography.titleLarge)
+                        ProfileReview(name.trim(), department.trim(), description.trim(),
+                            if (personId == null) photos[0] else ownProfile.getString("photo_path", "").orEmpty())
+                        if (personId == null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                                FaceDirection.entries.forEach { direction ->
+                                    RegistrationPhotoTile(direction, photos[direction.ordinal], Modifier.weight(1f), enabled = !busy) { step = 1 }
+                                }
+                            }
+                            model.xUser?.let { Text("X：@${it.username}", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
                     }
-                    if (personId == null) Text("撮影はインカメラで始まります。向く方向は自分を基準にしてください。インカメラのプレビューは鏡像、保存する写真は左右反転なしです。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (state is RegistrationState.Failed) ScouterNotice(state.message +
-                        if (state.uncertain) "\nPC側で登録済みの可能性があります。再送する前に登録状況を確認してください。" else "", isError = true)
-                    error?.let { ScouterNotice(it, isError = true) }
-                    if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (preparing) "写真を準備しています…" else "PCへ登録しています…") }
+                }
+                if (state is RegistrationState.Failed) ScouterNotice(state.message +
+                    if (state.uncertain) "\n登録済みの可能性があります。再送前にPC側で確認してください。" else "", isError = true)
+                error?.let { ScouterNotice(it, isError = true) }
+                if (preparing || state == RegistrationState.Sending) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(if (preparing) "写真を準備しています…" else "登録しています…", style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(ScouterSpace.sm))
             }
@@ -220,11 +243,14 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                 else if (personId != null && !editing) editing = true
                 else if (needsX) beginX()
                 else if (step == 0) {
-                    try { validate(); error = null; step = 1 } catch (exception: Exception) { error = exception.message }
+                    try { validate(requirePhotos = false); error = null; step = if (personId == null) 1 else 2 }
+                    catch (exception: Exception) { error = exception.message }
+                } else if (step == 1) {
+                    try { validate(); error = null; step = 2 } catch (exception: Exception) { error = exception.message }
                 } else if (state is RegistrationState.Failed && state.uncertain) confirmRetry = true
                 else submit()
-            }) { Text(if (state is RegistrationState.Done) "会った人へ戻る" else if (personId != null && !editing) "プロフィールを編集"
-                else if (needsX) "Xと連携して続ける" else if (step == 0) "内容を確認" else if (personId == null) "この内容で登録" else "変更を保存") }
+            }) { Text(if (state is RegistrationState.Done) "完了" else if (personId != null && !editing) "編集"
+                else if (needsX) "Xと連携" else if (step == 0) "次へ" else if (step == 1) "確認へ" else if (personId == null) "登録する" else "保存する") }
         }
     }
     if (showCamera) RegistrationCamera(FaceDirection.entries[pendingDirection], directory,
@@ -243,7 +269,8 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
 }
 
 @Composable
-internal fun RegistrationPhotoPreview(path: String, label: String) {
+internal fun RegistrationPhotoPreview(path: String, label: String,
+    modifier: Modifier = Modifier.fillMaxWidth().height(150.dp)) {
     val bitmap by produceState<Bitmap?>(null, path) {
         value = null
         value = if (path.isEmpty()) null else withContext(Dispatchers.IO) { runCatching { readRegistrationPhoto(File(path)) }.getOrNull() }
@@ -251,8 +278,74 @@ internal fun RegistrationPhotoPreview(path: String, label: String) {
     val current = bitmap
     // 画面切替後も描画側が参照する場合がある。表示用BitmapはGCで解放する。
     if (current != null) Image(current.asImageBitmap(), "$label の撮影画像",
-        Modifier.fillMaxWidth().height(150.dp), contentScale = ContentScale.Fit)
-    else Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
-        Text(if (path.isEmpty()) "未撮影" else "写真を読み込み中", style = MaterialTheme.typography.bodyMedium)
+        modifier, contentScale = ContentScale.Fit)
+    else Box(modifier, contentAlignment = Alignment.Center) {
+        if (path.isEmpty()) Icon(painterResource(R.drawable.ic_face), contentDescription = null,
+            modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Text("読込中", style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** 現在の段階は数と見出しでも伝え、進捗を色だけで区別させない。 */
+@Composable
+private fun RegistrationProgress(stages: List<String>, current: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+        Text("${current + 1} / ${stages.size}  ${stages[current]}",
+            style = MaterialTheme.typography.titleMedium)
+        LinearProgressIndicator(progress = { (current + 1).toFloat() / stages.size }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** 読むためのプロフィールは枠で囲わず、写真・名前・所属・本文の順に表示する。 */
+@Composable
+private fun ProfileReview(name: String, department: String, description: String, photo: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
+            RegistrationPhotoPreview(photo, "正面", Modifier.size(72.dp).clip(CircleShape))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
+                Text(name, style = MaterialTheme.typography.titleLarge)
+                if (department.isNotBlank()) Text(department, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** 3方向を一度に見渡せる撮影タイル。チェックと文字で完了を伝える。 */
+@Composable
+private fun RegistrationPhotoTile(direction: FaceDirection, path: String, modifier: Modifier,
+    enabled: Boolean = true, onClick: () -> Unit) {
+    val title = when (direction) {
+        FaceDirection.FRONT -> "正面"
+        FaceDirection.LEFT -> "右を向く"
+        FaceDirection.RIGHT -> "左を向く"
+    }
+    Surface(onClick = onClick, enabled = enabled, modifier = modifier, shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.padding(ScouterSpace.sm), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+            if (path.isEmpty()) FaceDirectionCue(direction, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            else RegistrationPhotoPreview(path, direction.label, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
+                Icon(painterResource(if (path.isNotEmpty()) R.drawable.ic_check else R.drawable.ic_nav_camera),
+                    contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(if (path.isNotEmpty()) "撮影済み" else "撮影する", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** 本人が向く方向を顔と矢印で示す。左右の写真名を読み替える必要を減らす。 */
+@Composable
+internal fun FaceDirectionCue(direction: FaceDirection, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (direction == FaceDirection.RIGHT) Icon(painterResource(R.drawable.ic_back), contentDescription = null,
+            modifier = Modifier.size(20.dp))
+        Icon(painterResource(R.drawable.ic_face), contentDescription = null, modifier = Modifier.size(40.dp))
+        if (direction == FaceDirection.LEFT) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null,
+            modifier = Modifier.size(20.dp))
     }
 }

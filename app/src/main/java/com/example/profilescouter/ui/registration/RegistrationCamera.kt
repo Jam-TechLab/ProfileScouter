@@ -13,6 +13,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
     var capturing by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showGuide by rememberSaveable(direction) { mutableStateOf(false) }
 
     DisposableEffect(controller, owner) {
         controller.initializationFuture.addListener({
@@ -71,9 +73,17 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ScouterIconButton(R.drawable.ic_back, "撮影を閉じる", onDismiss, enabled = !capturing)
-                    Text(direction.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(when (direction) {
+                        FaceDirection.FRONT -> "正面を向く"
+                        FaceDirection.LEFT -> "自分の右を向く"
+                        FaceDirection.RIGHT -> "自分の左を向く"
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    ScouterIconButton(if (showGuide) R.drawable.ic_close else R.drawable.ic_info, "撮影の説明",
+                        { showGuide = !showGuide })
                 }
-                Text(direction.guide, style = MaterialTheme.typography.bodyMedium)
+                if (showGuide) Text(direction.guide + "\nスマホは正面に置いたまま撮影します。",
+                    style = MaterialTheme.typography.bodyMedium)
+                FaceDirectionCue(direction, Modifier.fillMaxWidth().height(48.dp))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     AndroidView(factory = { viewContext ->
                         PreviewView(viewContext).apply {

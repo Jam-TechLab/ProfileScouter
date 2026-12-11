@@ -62,6 +62,13 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   and fetch metadata are available under a secondary disclosure. Cache failure
   notices remain visible. Do not close scrollable history with a vertical swipe.
 - Registration: retain real form validation and the three-photo submission flow.
+  Split new registration into X linking / profile / face photos / review. Show the
+  current stage with a number and name as well as a progress bar. Keep one primary
+  action at the bottom; back returns to the previous stage without discarding input.
+  Profile editing uses profile / review and preserves the existing person ID.
+  Show the three directions as equally sized tap targets, with a photo or face cue.
+  Completed photos use a check and explicit text; incomplete photos use a camera
+  and action text. Do not rely on green/red, pale color differences or border color.
   In-app CameraX capture starts with the front camera on every opening and keeps
   the head-direction instructions visible. A rear-camera switch is optional.
   The front preview is mirrored; saved photos explicitly disable horizontal mirroring.
@@ -75,6 +82,10 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   and draft as separate sections, with explicit buttons to apply the contents.
   Summary loading does not block input or photos. Failure offers manual input and
   retry. Keep authorization errors separate from summary failure; do not invent a draft.
+  Keep X account switching and alternate input sources in an overflow menu.
+  The account's real display name and draft are visible before explicit application;
+  application shows a check and text, and never overwrites input automatically.
+  Text counters appear near their limits rather than on every empty field.
 - Settings: show time choices and setting names directly. Expand recording
   behavior explanations from the information icon instead of displaying every
   paragraph by default. Openable rows use chevrons rather than repeated "Open" text.
@@ -88,6 +99,23 @@ and consequential-action confirmations where icons cannot communicate the meanin
 Product-name substitution check: generic icons are intentionally shared, while
 the central recording state, person beside the camera and person-specific history
 remain tied to this product's encounter workflow.
+
+## Registration: color, shape and type roles
+
+- Blue indicates primary progress/actions and selection. Red is reserved for errors;
+  error text explains the cause and a next action. Completion uses a check and text
+  rather than adding another color. Loading uses progress and a short message.
+- Bordered text fields identify editable content. Bordered photo tiles identify
+  tappable capture areas. Read-only profile review is open text and a face photo,
+  without another enclosing card. Reuse the established corner sizes and spacing.
+- Keep system sans-serif, medium 22 sp titles, regular 16 sp body text and 14 sp
+  secondary descriptions. Preserve Japanese line height and allow wrapping/scaling.
+- Keep the light neutral palette instead of introducing arbitrary new accent colors.
+  Calculated specified-color contrast: primary #3D5F93 on white 6.45:1, secondary text
+  #555F70 on white 6.45:1, body #20242C on background #F7F8FA 14.64:1. These values
+  concern opaque specified surfaces, not a device/vision-simulation validation.
+- Completion has a check and a short outcome. Omit DB configuration and other
+  implementation explanations from the success screen.
 
 ## Validation
 

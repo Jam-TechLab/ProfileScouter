@@ -6,52 +6,78 @@ package com.example.profilescouter.ui.registration
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.example.profilescouter.ui.designsystem.*
+import com.example.profilescouter.R
 
 @Composable
 internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> Unit,
     onApply: (String, String) -> Unit) {
     val user = model.xUser
+    val draft = model.xDraft
+    var menu by remember { mutableStateOf(false) }
+    var applied by remember(model.xSessionId, draft?.summary) { mutableStateOf(false) }
     if (user == null) {
-        Text("Xと連携してプロフィールを登録", style = MaterialTheme.typography.titleLarge)
-        Text("Xの自己紹介と最近の投稿からプロフィール案を作ります。内容は確認・編集してから登録できます。",
+        Text("Xと連携", style = MaterialTheme.typography.titleLarge)
+        Text("自己紹介と最近の投稿から、プロフィール案を作ります。",
             style = MaterialTheme.typography.bodyLarge)
-        Text("認証はブラウザで行います。取得する情報とアカウントを確認して許可してください。",
+        Text("ブラウザでアカウントと取得する情報を確認してください。",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (model.xSessionId != null) TextButton(enabled = !model.xBusy, onClick = { model.refreshX() }) { Text("認証状態を確認") }
     } else {
-        ScouterSection("連携したXアカウント") {
-            Column(Modifier.padding(ScouterSpace.md), verticalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
-                Text(user.name.ifBlank { user.username }, style = MaterialTheme.typography.titleMedium)
-                Text("@${user.username}", style = MaterialTheme.typography.bodyMedium,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = "X連携済み", modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
+                Text(user.name.ifBlank { user.username }, style = MaterialTheme.typography.bodyLarge)
+                Text("X：@${user.username}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (user.description.isNotBlank()) Text(user.description, style = MaterialTheme.typography.bodyMedium)
-                TextButton(enabled = !model.xBusy, onClick = onBeginX) { Text("別のアカウントで連携") }
+            }
+            Box {
+                ScouterIconButton(R.drawable.ic_more, "X連携のその他の操作", { menu = true }, enabled = !model.xBusy)
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Xの名前と自己紹介を使う") }, onClick = {
+                        menu = false; onApply(user.name.ifBlank { user.username }, user.description)
+                    })
+                    DropdownMenuItem(text = { Text("案を作り直す") }, enabled = !model.summaryBusy,
+                        onClick = { menu = false; model.requestSummary() })
+                    DropdownMenuItem(text = { Text("アカウントを変更") }, onClick = { menu = false; onBeginX() })
+                }
             }
         }
-        Text("プロフィール案", style = MaterialTheme.typography.titleMedium)
-        val draft = model.xDraft
         when {
             model.summaryBusy -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("自己紹介と最近の投稿を要約しています。先に手入力や撮影を進めることもできます。",
+                Text("プロフィール案を作成中。先に入力を進められます。",
                     style = MaterialTheme.typography.bodyMedium)
             }
             draft?.status == "ready" -> {
-                Text(draft.summary, style = MaterialTheme.typography.bodyLarge)
-                Text("${draft.postCount}件の投稿と自己紹介を使用。内容を確認してから反映してください。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { onApply(user.name.ifBlank { user.username }, draft.summary) }) {
-                    Text("名前とプロフィール案を入力に反映")
+                Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                    Text("プロフィール案", style = MaterialTheme.typography.titleMedium)
+                    Text(draft.summary, style = MaterialTheme.typography.bodyLarge)
+                    Text("自己紹介と${draft.postCount}件の投稿から作成", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                        OutlinedButton(onClick = { onApply(user.name.ifBlank { user.username }, draft.summary); applied = true }) {
+                            Text(if (applied) "もう一度使う" else "名前と案を使う")
+                        }
+                        if (applied) {
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text("反映しました", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
-            else -> ScouterNotice(draft?.message?.ifBlank { "プロフィール案を作れませんでした。手入力で続けられます。" }
-                ?: "プロフィール案を取得できていません。手入力で続けられます。")
+            else -> {
+                ScouterNotice(draft?.message?.ifBlank { "案を作成できませんでした。手入力で続けられます。" }
+                    ?: "手入力で続けられます。")
+                TextButton(onClick = { model.requestSummary() }) { Text("再試行") }
+            }
         }
-        if (!model.summaryBusy) TextButton(onClick = { model.requestSummary() }) { Text("プロフィール案を作り直す") }
-        TextButton(onClick = { onApply(user.name.ifBlank { user.username }, user.description) }) { Text("Xの名前と自己紹介を入力に反映") }
     }
     model.xProgressMessage?.let { message ->
         LinearProgressIndicator(Modifier.fillMaxWidth())
