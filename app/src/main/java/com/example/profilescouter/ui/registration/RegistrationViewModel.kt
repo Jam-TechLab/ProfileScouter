@@ -38,7 +38,8 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
         private set
     var xSessionId: String? by mutableStateOf(null); private set
     var xUser: XAccount? by mutableStateOf(null); private set
-    var xBusy by mutableStateOf(false); private set
+    var xProgressMessage: String? by mutableStateOf(null); private set
+    val xBusy: Boolean get() = xProgressMessage != null
     var xError: String? by mutableStateOf(null); private set
     var xDraft: XProfileDraft? by mutableStateOf(null); private set
     var summaryBusy by mutableStateOf(false); private set
@@ -52,7 +53,8 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
     fun beginX(openBrowser: (String) -> Unit) {
         if (xBusy || state == RegistrationState.Sending) return
         summaryJob?.cancel()
-        xBusy = true; xError = null; xUser = null; xSessionId = null; xDraft = null; summaryBusy = false
+        xProgressMessage = "Xの認証ページを開いています…"
+        xError = null; xUser = null; xSessionId = null; xDraft = null; summaryBusy = false
         viewModelScope.launch {
             try {
                 val base = configuredServer()
@@ -62,7 +64,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                 openBrowser(repository.xLoginUrl(id))
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { xError = error.message ?: "X連携を開始できませんでした" }
-            finally { xBusy = false }
+            finally { xProgressMessage = null }
         }
     }
 
@@ -77,7 +79,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
     fun refreshX() {
         val id = xSessionId ?: return
         if (xBusy || state == RegistrationState.Sending || state is RegistrationState.Done) return
-        xBusy = true
+        xProgressMessage = "Xの認証結果を確認しています…"
         viewModelScope.launch {
             try {
                 check(configuredServer() == xServer) { "接続先が変わりました。X連携をやり直してください" }
@@ -90,7 +92,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { xError = error.message ?: "Xの認証を確認できませんでした"; xUser = null }
-            finally { xBusy = false }
+            finally { xProgressMessage = null }
         }
     }
 

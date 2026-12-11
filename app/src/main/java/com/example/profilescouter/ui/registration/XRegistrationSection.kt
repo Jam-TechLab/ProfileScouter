@@ -53,6 +53,9 @@ internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> 
         if (!model.summaryBusy) TextButton(onClick = { model.requestSummary() }) { Text("プロフィール案を作り直す") }
         TextButton(onClick = { onApply(user.name.ifBlank { user.username }, user.description) }) { Text("Xの名前と自己紹介を入力に反映") }
     }
-    if (model.xBusy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("X連携を確認しています…") }
+    model.xProgressMessage?.let { message ->
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(message)
+    }
     model.xError?.let { ScouterNotice(it, isError = true) }
 }
