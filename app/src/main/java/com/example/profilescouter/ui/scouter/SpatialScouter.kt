@@ -12,6 +12,8 @@ import com.example.profilescouter.model.PersonProfile
 import com.example.profilescouter.model.paddedFaceCrop
 import com.example.profilescouter.ui.conversation.ConversationViewModel
 import com.example.profilescouter.ui.designsystem.ScouterSpace
+import com.example.profilescouter.ui.designsystem.ScouterIconButton
+import com.example.profilescouter.R
 
 import android.Manifest
 import android.graphics.Paint
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import com.google.ar.core.*
 import com.google.mlkit.vision.common.InputImage
@@ -497,40 +499,45 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, showFaceBoxes: Boolea
             Column(Modifier.padding(ScouterSpace.md), verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (!connectionReady) "PC未接続" else if (pipeline.enabled) "人物を認識中" else "認識を停止中",
-                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    if (showFaceBoxes) Text("${if (detectedBoxes.isEmpty()) 0 else detectionCount}人を検出", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (connectionReady) TextButton(onClick = {
+                    ScouterIconButton(if (pipeline.enabled) R.drawable.ic_pause else R.drawable.ic_play,
+                        if (pipeline.enabled) "人物認識を一時停止" else "人物認識を再開", enabled = connectionReady, onClick = {
                         if (pipeline.enabled) { conversations.disable(); pipeline.setRunning(false) }
                         else { onEnableAnalysis(); pipeline.setRunning(true) }
-                    }) { Text(if (pipeline.enabled) "一時停止" else "再開") }
+                    })
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                        val recording = conversations.recordingName != null
+                        ScouterIconButton(if (conversations.enabled) R.drawable.ic_stop else R.drawable.ic_mic,
+                            if (recording) "録音を終了して送信" else if (conversations.enabled) "会話録音を停止" else "会話録音を開始",
+                            modifier = Modifier.size(64.dp),
+                            containerColor = if (recording) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                            enabled = conversations.enabled || (pipeline.enabled && connectionReady && analysisEnabled),
+                            onClick = {
+                                if (conversations.enabled) conversations.disable()
+                                else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            })
+                        Text(if (!connectionReady) "PC未接続" else if (recording)
+                            "録音中 · %d:%02d".format(conversations.recordingSeconds / 60, conversations.recordingSeconds % 60)
+                            else if (conversations.enabled) "録音待機" else if (!pipeline.enabled) "認識を停止中" else "録音オフ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        conversations.recordingName?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    ScouterIconButton(R.drawable.ic_computer, "PCに接続", onOpenConnection)
                 }
-                if (failure != null || !connectionReady || (pipeline.enabled && cards.isEmpty()) ||
-                    pipeline.status.startsWith("認識エラー")) Text(failure ?: if (!connectionReady) "プロフィールを表示するには、PCへの接続が必要です"
-                    else if (!pipeline.enabled) "認識を再開するとプロフィールを表示します"
-                    else if (pipeline.status.startsWith("認識エラー")) "人物を認識できません。PCとの接続を確認してください"
-                    else if (showFaceBoxes) pipeline.status.take(80) else "カメラを相手に向けてください",
+                if (failure != null || pipeline.status.startsWith("認識エラー")) Text(
+                    failure ?: "認識できません。PC接続を確認してください",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2)
-                if (conversations.enabled) {
+                if (conversations.recordingName == null && conversations.status !in listOf("会話録音は停止中", "録音待機")) {
                     Text(conversations.recordingLabel, style = MaterialTheme.typography.bodySmall,
-                        color = if (conversations.recordingName != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (conversations.cameraUploadStatus.isNotBlank()) Text(conversations.cameraUploadStatus,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (showFaceBoxes) Text("$status\n$performance", style = MaterialTheme.typography.bodySmall,
+                if (showFaceBoxes) Text("${if (detectedBoxes.isEmpty()) 0 else detectionCount}人を検出\n$status\n$performance", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!connectionReady) Button(onClick = onOpenConnection, modifier = Modifier.fillMaxWidth()) {
-                    Text("PCに接続")
-                } else Button(onClick = {
-                    if (conversations.enabled) conversations.disable()
-                    else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                }, enabled = conversations.enabled || (pipeline.enabled && connectionReady && analysisEnabled),
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (conversations.recordingName != null) "録音を終了して送信"
-                        else if (conversations.enabled) "会話録音を停止" else "会話録音を開始")
-                }
             }
         }
     }

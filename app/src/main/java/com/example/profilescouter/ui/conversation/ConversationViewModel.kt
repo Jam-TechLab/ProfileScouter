@@ -126,7 +126,7 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
             status = "マイクの許可が必要です"; return
         }
         configure(graceSeconds, maxMinutes)
-        policy.reset(); enabled = true; status = "1人の登録人物を認識すると録音します"
+        policy.reset(); enabled = true; status = "録音待機"
     }
 
     fun disable() {
@@ -158,8 +158,8 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
         }
         if (dirty) persist()
         if (!enabled) return
-        if (known.isEmpty() && faceCount == 1 && recorder == null) status = "人物IDの認識待ち（PCのperson_id対応が必要です）"
-        if (faceCount > 1 && recorder == null) status = "複数の顔を検出中：1人だけ映してください"
+        if (known.isEmpty() && faceCount == 1 && recorder == null) status = "人物を確認中"
+        if (faceCount > 1 && recorder == null) status = "1人だけ映してください"
         handle(policy.observe(known.mapNotNull { registeredPersonId(it.userId) }.toSet(), faceCount,
             SystemClock.elapsedRealtime()), known)
     }

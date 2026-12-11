@@ -10,6 +10,8 @@ import com.example.profilescouter.model.validateRegistration
 import com.example.profilescouter.ui.designsystem.ScouterNotice
 import com.example.profilescouter.ui.designsystem.ScouterSection
 import com.example.profilescouter.ui.designsystem.ScouterSpace
+import com.example.profilescouter.ui.designsystem.ScouterIconButton
+import com.example.profilescouter.R
 
 import android.Manifest
 import android.content.Intent
@@ -144,9 +146,9 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             TopAppBar(title = { Text(if (state is RegistrationState.Done) "保存完了" else if (personId != null) "自分のプロフィール" else "プロフィール登録") },
-                navigationIcon = { TextButton(enabled = !busy, onClick = {
+                navigationIcon = { ScouterIconButton(R.drawable.ic_back, "戻る", enabled = !busy, onClick = {
                     if (step == 1 && state !is RegistrationState.Done) step = 0 else close()
-                }) { Text("戻る") } })
+                }) })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScouterSpace.lg),
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                 if (personId != null && !editing) {

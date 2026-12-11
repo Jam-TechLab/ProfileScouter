@@ -36,17 +36,22 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   a medium name weight with extra line spacing.
 - Shapes: 8/12/16/24/28 dp. Group only related controls. Descriptions and notices
   do not each get a card. Error backgrounds remain distinct.
-- Icons: retain the camera and conversation navigation vectors. Keep text labels;
-  do not add decorative icons, emoji, badges or English filler.
+- Icons: keep destination labels in the bottom navigation. Familiar actions use
+  consistent vector icons: microphone/stop, pause/play, back, refresh, close,
+  camera switch and shutter. Icon buttons have at least 48 dp touch targets,
+  action-specific screen-reader names and long-press tooltips. No decorative icons.
 
 ## Screens
 
 - Navigation: Camera / People / Settings are separate top-level destinations.
   Profiles, including your own, belong under People. Settings contains connection,
   recording duration and camera display preferences. No address fields in profile forms.
-- Camera: compact lower control area, no duplicate settings sheet.
-  Recording is the primary action after connecting. Recognition pause/resume is
-  secondary. Hide repetitive aiming instructions when profiles are present.
+- Camera: a compact lower control area with a central 64 dp microphone/stop
+  button. Its position stays fixed as the action changes. Pause/play is secondary
+  on the left; PC connection is on the right. Show short off/waiting/recording states,
+  elapsed time and the current person's name. Active recording changes shape,
+  color and text; color alone never communicates it. Remove repetitive aiming text
+  and full-width action labels. Keep actionable errors and optional diagnostics.
 - Spatial profile: name, optional affiliation, optional three-line conversation
   preview. Omit empty fields; measure height from rendered text. The tap target
   uses that same height. Tap a matched profile to read the full text. Keep diagnostics
@@ -60,6 +65,7 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   In-app CameraX capture starts with the front camera on every opening and keeps
   the head-direction instructions visible. A rear-camera switch is optional.
   The front preview is mirrored; saved photos explicitly disable horizontal mirroring.
+  A central shutter and adjacent camera-switch button replace wide text buttons.
   Use the same configured server as recognition and history. Existing people are
   edited using their ID, never by registering again. The update API awaits PC implementation.
   New registration starts with mandatory X authentication before profile input.
@@ -69,6 +75,19 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   and draft as separate sections, with explicit buttons to apply the contents.
   Summary loading does not block input or photos. Failure offers manual input and
   retry. Keep authorization errors separate from summary failure; do not invent a draft.
+- Settings: show time choices and setting names directly. Expand recording
+  behavior explanations from the information icon instead of displaying every
+  paragraph by default. Openable rows use chevrons rather than repeated "Open" text.
+
+## 2026-12-11 interaction refinement
+
+Approved direction: the person and real scene lead, while familiar shapes and
+immediate state changes explain the controls. Users should not need to read a
+paragraph before acting. Preserve names, times, form labels, capture direction
+and consequential-action confirmations where icons cannot communicate the meaning.
+Product-name substitution check: generic icons are intentionally shared, while
+the central recording state, person beside the camera and person-specific history
+remain tied to this product's encounter workflow.
 
 ## Validation
 

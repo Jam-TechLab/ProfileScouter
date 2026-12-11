@@ -8,7 +8,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import com.example.profilescouter.R
 import androidx.compose.ui.Modifier
 import com.example.profilescouter.ui.conversation.ConversationViewModel
 import com.example.profilescouter.ui.designsystem.*
@@ -16,15 +19,20 @@ import com.example.profilescouter.ui.designsystem.*
 @Composable
 internal fun SettingsScreen(model: ConversationViewModel, showBoxes: Boolean, analysisEnabled: Boolean,
     onConnection: () -> Unit, onBoxesChanged: (Boolean) -> Unit, onAnalysisChanged: (Boolean) -> Unit) {
-    ScouterPage("設定", "接続先・録音・カメラ表示") {
+    var showRecordingHelp by rememberSaveable { mutableStateOf(false) }
+    ScouterPage("設定", "") {
         ScouterSection("接続") {
-            ScouterAction("PCに接続", "顔認識・プロフィール登録・会話履歴の共通接続先", onConnection)
+            ScouterAction("PCに接続", "", onConnection)
         }
         Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
-            Text("会話録音", style = MaterialTheme.typography.titleMedium)
-            Text("相手に録音を伝えてから、カメラ画面で開始してください。画面を離れると録音は終了し、送信処理は続きます。",
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("会話録音", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                ScouterIconButton(if (showRecordingHelp) R.drawable.ic_close else R.drawable.ic_info, if (showRecordingHelp) "録音の説明を閉じる" else "録音の説明",
+                    { showRecordingHelp = !showRecordingHelp })
+            }
+            if (showRecordingHelp) Text("相手に録音を伝えてから開始してください。画面を離れると録音は終了し、送信処理は続きます。",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("相手を見失ってから送信するまで", style = MaterialTheme.typography.titleSmall)
+            Text("相手を見失ってからの待機時間", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                 listOf(10, 30, 60, 120).forEach { seconds ->
                     FilterChip(selected = model.graceSeconds == seconds,
@@ -32,7 +40,7 @@ internal fun SettingsScreen(model: ConversationViewModel, showBoxes: Boolean, an
                         label = { Text(if (seconds < 60) "${seconds}秒" else "${seconds / 60}分") })
                 }
             }
-            Text("最後に相手を認識した後の待機音声は送信しません。待機時間を除いて10秒以下なら送信せずに終了します。",
+            if (showRecordingHelp) Text("待機中の音声は送信しません。待機時間を除いて10秒以下なら送信せずに終了します。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("1回の録音の長さ", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
@@ -41,7 +49,7 @@ internal fun SettingsScreen(model: ConversationViewModel, showBoxes: Boolean, an
                         onClick = { model.configure(model.graceSeconds, minutes) }, label = { Text("${minutes}分") })
                 }
             }
-            Text("上限に達すると送信し、同じ相手との録音を続けます。別の人物や複数人を認識した場合は区切ります。",
+            if (showRecordingHelp) Text("上限に達すると送信し、同じ相手との録音を続けます。別の人物や複数人を認識した場合は区切ります。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ScouterSection("カメラ表示・動作確認") {

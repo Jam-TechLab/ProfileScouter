@@ -15,6 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.example.profilescouter.R
 
 internal object ScouterSpace {
     val xs = 4.dp
@@ -22,6 +26,25 @@ internal object ScouterSpace {
     val md = 16.dp
     val lg = 24.dp
     val xl = 32.dp
+}
+
+/** 操作名は読み上げ・長押しで確認でき、通常は共通のアイコンだけを表示する。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ScouterIconButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true, containerColor: Color? = null) {
+    TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+        if (containerColor == null) IconButton(onClick = onClick, enabled = enabled,
+            modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+            Icon(painterResource(icon), contentDescription = label)
+        } else FilledIconButton(onClick = onClick, enabled = enabled,
+            modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = containerColor,
+                contentColor = contentColorFor(containerColor))) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
 }
 
 /** 一覧・履歴・設定の共通ページ。縦操作は本文のスクロールに使う。 */
@@ -63,7 +86,7 @@ internal fun ScouterSheet(title: String, subtitle: String, onDismiss: () -> Unit
             verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                TextButton(enabled = dismissEnabled, onClick = onDismiss) { Text("閉じる") }
+                ScouterIconButton(R.drawable.ic_close, "閉じる", onDismiss, enabled = dismissEnabled)
             }
             Text(subtitle, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -87,9 +110,9 @@ internal fun ScouterSection(title: String, content: @Composable ColumnScope.() -
 internal fun ScouterAction(title: String, description: String, onClick: () -> Unit) {
     Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) {
-        ListItem(headlineContent = { Text(title) }, supportingContent = { Text(description) },
-            trailingContent = { Text("開く", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary) },
+        ListItem(headlineContent = { Text(title) },
+            supportingContent = if (description.isNotBlank()) ({ Text(description) }) else null,
+            trailingContent = { Icon(painterResource(R.drawable.ic_chevron), contentDescription = null) },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest))
     }
 }

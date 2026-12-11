@@ -25,6 +25,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.ui.designsystem.ScouterNotice
 import com.example.profilescouter.ui.designsystem.ScouterSpace
+import com.example.profilescouter.ui.designsystem.ScouterIconButton
+import com.example.profilescouter.R
+import androidx.compose.ui.unit.dp
 import java.io.File
 
 @Composable
@@ -67,8 +70,8 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(ScouterSpace.lg),
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(direction.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(enabled = !capturing, onClick = onDismiss) { Text("戻る") }
+                    ScouterIconButton(R.drawable.ic_back, "撮影を閉じる", onDismiss, enabled = !capturing)
+                    Text(direction.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(direction.guide, style = MaterialTheme.typography.bodyMedium)
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -82,7 +85,11 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
                         .aspectRatio(3f / 4f).clip(MaterialTheme.shapes.medium))
                 }
                 error?.let { ScouterNotice(it, isError = true) }
-                TextButton(enabled = initialized && !capturing, onClick = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                ScouterIconButton(R.drawable.ic_camera_switch,
+                    if (front) "背面カメラに切り替え" else "インカメラに切り替え",
+                    enabled = initialized && !capturing, onClick = {
                     val selector = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                     try {
                         check(controller.hasCamera(selector)) { "切り替え先のカメラが見つかりません" }
@@ -90,8 +97,10 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
                         controller.bindToLifecycle(owner)
                         front = !front; ready = true; error = null
                     } catch (exception: Exception) { error = exception.message ?: "カメラを切り替えられませんでした" }
-                }) { Text(if (front) "背面カメラに切り替え" else "インカメラに切り替え") }
-                Button(enabled = ready && !capturing, modifier = Modifier.fillMaxWidth(), onClick = {
+                })
+                ScouterIconButton(R.drawable.ic_shutter, if (capturing) "撮影中" else "撮影",
+                    enabled = ready && !capturing, modifier = Modifier.size(64.dp),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer, onClick = {
                     var output: File? = null
                     try {
                         val file = File.createTempFile("registration-", ".jpg", directory)
@@ -112,7 +121,9 @@ internal fun RegistrationCamera(direction: FaceDirection, directory: File,
                         output?.delete(); pending = null; capturing = false
                         error = exception.message ?: "撮影できませんでした"
                     }
-                }) { Text(if (capturing) "撮影中…" else "撮影") }
+                })
+                Spacer(Modifier.size(48.dp))
+                }
             }
         }
     }

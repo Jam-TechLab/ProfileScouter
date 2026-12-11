@@ -7,6 +7,8 @@ import com.example.profilescouter.model.Encounter
 import com.example.profilescouter.ui.designsystem.ScouterPage
 import com.example.profilescouter.ui.designsystem.ScouterNotice
 import com.example.profilescouter.ui.designsystem.ScouterSpace
+import com.example.profilescouter.ui.designsystem.ScouterIconButton
+import com.example.profilescouter.R
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -51,7 +53,7 @@ internal fun ConversationScreen(model: ConversationViewModel, onOwnProfile: () -
         if (person == null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("最近会った人", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { model.refreshEncounters() }, enabled = !model.peopleLoading) { Text("更新") }
+                ScouterIconButton(R.drawable.ic_refresh, "会った人を更新", { model.refreshEncounters() }, enabled = !model.peopleLoading)
             }
             if (model.peopleLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             model.peopleError?.let { ScouterNotice(it) }
@@ -101,9 +103,9 @@ internal fun ConversationScreen(model: ConversationViewModel, onOwnProfile: () -
             }
         } else {
             val selected = model.encounters.firstOrNull { it.personId == person!!.personId } ?: person!!
-            Row {
-                TextButton(onClick = { person = null }) { Text("一覧へ戻る") }
-                TextButton(onClick = { model.loadHistory(selected) }, enabled = !model.historyLoading) { Text("更新") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ScouterIconButton(R.drawable.ic_back, "会った人へ戻る", { person = null })
+                ScouterIconButton(R.drawable.ic_refresh, "会話履歴を更新", { model.loadHistory(selected) }, enabled = !model.historyLoading)
             }
             Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
                 Text("プロフィール", style = MaterialTheme.typography.titleMedium)
