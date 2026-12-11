@@ -31,14 +31,13 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
     var healthPath by remember { mutableStateOf(preferences.getString("health_path", "/health").orEmpty()) }
     var imagePath by remember { mutableStateOf(preferences.getString("recognition_path", "/recognize").orEmpty()) }
     var result by remember { mutableStateOf("PCのアドレスを入力して、接続を確認してください。") }
-    var xStartUrl by remember { mutableStateOf(preferences.getString("x_start_url", "").orEmpty()) }
     val scope = rememberCoroutineScope()
     fun saveSettings(): String {
         val base = normalizeServerUrl(url)
         val health = normalizeEndpointPath(healthPath)
         val image = normalizeEndpointPath(imagePath)
         preferences.edit().putString("base_url", base).putString("health_path", health)
-            .putString("recognition_path", image).putString("x_start_url", xStartUrl.trim()).apply()
+            .putString("recognition_path", image).remove("x_start_url").apply()
         return base
     }
 
@@ -80,7 +79,7 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 ScouterNotice(result, isError = failed)
                 TextButton(enabled = !busy, onClick = { details = !details }) {
-                    Text(if (details) "詳細を閉じる" else "APIパス・X連携先")
+                    Text(if (details) "詳細を閉じる" else "APIパス")
                 }
                 if (details) {
                 healthResponse?.let { Text(it, style = MaterialTheme.typography.bodySmall,
@@ -91,10 +90,6 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
                 OutlinedTextField(value = imagePath, onValueChange = { imagePath = it }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("画像送信パス（POST）") }, placeholder = { Text("/image") }, singleLine = true)
-                OutlinedTextField(value = xStartUrl, onValueChange = { xStartUrl = it }, enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("X連携の開始URL（任意）") },
-                    supportingText = { Text("PC側の連携ページが用意できたら設定します。") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 TextButton(enabled = !busy, onClick = { execute { saveSettings(); "接続先を保存しました" } }) {
                     Text("設定を保存")
                 }

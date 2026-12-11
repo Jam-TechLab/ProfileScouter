@@ -8,11 +8,12 @@ import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.validateRegistration
 import com.example.profilescouter.ui.designsystem.ScouterNotice
-import com.example.profilescouter.ui.designsystem.ScouterAction
 import com.example.profilescouter.ui.designsystem.ScouterSection
 import com.example.profilescouter.ui.designsystem.ScouterSpace
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -34,6 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -60,9 +64,18 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmRetry by remember { mutableStateOf(false) }
-    var showXConnection by rememberSaveable { mutableStateOf(false) }
     val state = model.state
-    val busy = preparing || state == RegistrationState.Sending
+    val busy = preparing || state == RegistrationState.Sending || model.xBusy
+    val needsX = personId == null && !model.xAuthenticated
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, model) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && model.xUser == null) model.refreshX()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    fun beginX() = model.beginX { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     val directory = remember { File(context.cacheDir, "profile_capture").apply { mkdirs() } }
 
     fun removePhoto(path: String?) {
@@ -115,6 +128,7 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
         validateRegistration(name, department, description)
         require(address.isNotBlank()) { "「設定 → PCに接続」で接続先を指定してください" }
         normalizeServerUrl(address)
+        if (personId == null) require(model.xAuthenticated) { "先にXと連携してください" }
         if (personId == null) require(photos.all { it.isNotEmpty() && File(it).isFile }) { "正面・左側面・右側面をすべて撮影してください" }
     }
     fun submit() {
@@ -143,12 +157,17 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                     if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyLarge)
                     Text("この端末で登録したプロフィール", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）", onClick = { showXConnection = true })
+                    ownProfile.getString("x_username", null)?.let { Text("X：@$it", style = MaterialTheme.typography.bodyMedium) }
                 } else if (state is RegistrationState.Done) {
                     Text(if (personId == null) "登録できました" else "更新できました", style = MaterialTheme.typography.headlineMedium)
                     ScouterNotice(if (personId == null) "プロフィールと3方向の顔写真をPCへ登録しました。" else "同じ人物IDのプロフィールを更新しました。")
                     Text("登録した人をカメラで認識するには、PC側の認識処理がこのDBを参照する必要があります。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (needsX) {
+                    XRegistrationSection(model, ::beginX, onApply = { _, _ -> })
+                    Text("登録済みの人は、人物詳細の「自分のプロフィールとして使う」から選べます。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    error?.let { ScouterNotice(it, isError = true) }
                 } else {
                     Text(if (step == 0) "プロフィールと顔写真" else "登録内容の確認",
                         style = MaterialTheme.typography.titleMedium)
@@ -156,8 +175,10 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (personId == null) Text("登録済みの人は、人物詳細の「自分のプロフィールとして使う」から選べます。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (step == 0 && !busy) ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）",
-                        onClick = { showXConnection = true })
+                    if (personId == null && step == 0) XRegistrationSection(model, ::beginX, onApply = { xName, xBio ->
+                        name = xName.take(100); description = xBio.take(1000)
+                    })
+                    if (personId == null && step == 1) model.xUser?.let { Text("連携アカウント：@${it.username}", style = MaterialTheme.typography.bodyMedium) }
                     if (step == 0) {
                         OutlinedTextField(name, { if (it.length <= 100) name = it }, enabled = !busy, singleLine = true,
                             label = { Text("氏名 *") }, supportingText = { Text("${name.length}/100") }, modifier = Modifier.fillMaxWidth())
@@ -190,23 +211,18 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
                     error?.let { ScouterNotice(it, isError = true) }
                     if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (preparing) "写真を準備しています…" else "PCへ登録しています…") }
                 }
-                if (!busy && state is RegistrationState.Done) {
-                    ScouterSection("外部サービス") {
-                        ScouterAction("Xと連携", "プロフィールと最近のポストを取得（準備中）",
-                            onClick = { showXConnection = true })
-                    }
-                }
                 Spacer(Modifier.height(ScouterSpace.sm))
             }
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().padding(ScouterSpace.lg), onClick = {
                 if (state is RegistrationState.Done) leave()
                 else if (personId != null && !editing) editing = true
+                else if (needsX) beginX()
                 else if (step == 0) {
                     try { validate(); error = null; step = 1 } catch (exception: Exception) { error = exception.message }
                 } else if (state is RegistrationState.Failed && state.uncertain) confirmRetry = true
                 else submit()
             }) { Text(if (state is RegistrationState.Done) "会った人へ戻る" else if (personId != null && !editing) "プロフィールを編集"
-                else if (step == 0) "内容を確認" else if (personId == null) "この内容で登録" else "変更を保存") }
+                else if (needsX) "Xと連携して続ける" else if (step == 0) "内容を確認" else if (personId == null) "この内容で登録" else "変更を保存") }
         }
     }
     if (showCamera) RegistrationCamera(FaceDirection.entries[pendingDirection], directory,
@@ -214,7 +230,6 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
             showCamera = false
             preparePhoto(file, pendingDirection)
         })
-    if (showXConnection) XConnectionDialog(onDismiss = { showXConnection = false })
     if (confirmLeave) AlertDialog(onDismissRequest = { confirmLeave = false }, title = { Text("入力を破棄しますか？") },
         text = { Text("入力と撮影した一時写真を破棄します。PCに登録済みのデータは削除されません。") },
         confirmButton = { TextButton(onClick = { confirmLeave = false; leave() }) { Text("破棄して戻る") } },

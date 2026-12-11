@@ -6,6 +6,10 @@ package com.example.profilescouter.data.registration
 import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.validateRegistration
+import com.example.profilescouter.model.XAccount
+import com.example.profilescouter.model.XRegistrationStatus
+import com.example.profilescouter.model.XProfileDraft
+import com.example.profilescouter.model.validRegistrationSession
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -17,6 +21,62 @@ internal class RegistrationRejected(message: String) : Exception(message)
 /** Blocking I/O. One deliberate request, no automatic retries or redirects. */
 internal class RegistrationRepository(baseUrl: String) {
     private val base = normalizeServerUrl(baseUrl)
+
+    fun startXRegistration(): String {
+        val json = sessionRequest("/registration/start?client=android", "POST")
+        val id = json.getString("registration_id")
+        check(json.opt("success") == true && validRegistrationSession(id)) { "X連携の開始結果を確認できませんでした" }
+        return id
+    }
+
+    fun xLoginUrl(id: String): String {
+        require(validRegistrationSession(id))
+        return "$base/x/login?registration_id=$id"
+    }
+
+    fun xStatus(id: String): XRegistrationStatus {
+        require(validRegistrationSession(id))
+        val json = sessionRequest("/registration/$id/status")
+        check(json.getString("registration_id") == id) { "X連携のセッションが一致しません" }
+        val status = json.getString("status")
+        val user = json.optJSONObject("user")?.let {
+            XAccount(it.getString("id"), it.getString("username"), it.optString("name"), it.optString("description"))
+        }
+        check(status != "x_authenticated" || (json.opt("x_authenticated") == true && user != null)) { "X認証の結果を確認できませんでした" }
+        return XRegistrationStatus(status, user)
+    }
+
+    fun xSummary(id: String, start: Boolean = false): XProfileDraft {
+        require(validRegistrationSession(id))
+        val json = sessionRequest("/registration/$id/summary", if (start) "POST" else "GET")
+        val result = XProfileDraft(json.getString("status"), (json.opt("summary") as? String).orEmpty(),
+            (json.opt("message") as? String).orEmpty(), json.optInt("post_count", 0))
+        check(result.status in setOf("pending", "ready", "unavailable", "error")) { "要約の状態を確認できませんでした" }
+        check(result.status != "ready" || result.summary.isNotBlank()) { "プロフィール案が空でした" }
+        return result
+    }
+
+    private fun sessionRequest(path: String, method: String = "GET"): JSONObject {
+        val connection = URI(base + path).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 15_000; connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            if (method == "POST") {
+                connection.doOutput = true; connection.setFixedLengthStreamingMode(0)
+                connection.outputStream.use { }
+            }
+            val code = connection.responseCode
+            val input = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = input?.bufferedReader(Charsets.UTF_8)?.use { it.readTextLimited() }.orEmpty()
+            check(code in 200..299) {
+                if (code == 400 || code == 404) "連携を確認できません。時間切れの場合はX連携をやり直してください（HTTP $code）"
+                else "PCとのX連携でエラーになりました（HTTP $code）"
+            }
+            return JSONObject(raw)
+        } finally { connection.disconnect() }
+    }
 
     /** PC側の更新APIと合わせる仕様。新規登録APIへは送らない。 */
     fun update(personId: Long, name: String, department: String, description: String) {
@@ -45,11 +105,12 @@ internal class RegistrationRepository(baseUrl: String) {
     }
 
     fun register(name: String, department: String, description: String,
-        photos: Map<FaceDirection, ByteArray>): Long {
+        photos: Map<FaceDirection, ByteArray>, registrationId: String): Long {
+        require(validRegistrationSession(registrationId)) { "先にXと連携してください" }
         validateRegistration(name, department, description)
         require(FaceDirection.entries.all { photos[it]?.isNotEmpty() == true }) { "3方向の写真を撮影してください" }
         val boundary = "ScouterRegistration-${UUID.randomUUID()}"
-        val parts = registrationParts(boundary, name, department, description, photos)
+        val parts = registrationParts(boundary, name, department, description, photos, registrationId)
         val length = parts.sumOf { it.size.toLong() }
         require(length <= 15L * 1024 * 1024) { "写真の合計が15MBを超えています。撮り直してください" }
         val connection = URI("$base/register").toURL().openConnection() as HttpURLConnection
@@ -84,9 +145,9 @@ private fun java.io.Reader.readTextLimited(): String {
 }
 
 internal fun registrationParts(boundary: String, name: String, department: String,
-    description: String, photos: Map<FaceDirection, ByteArray>): List<ByteArray> = buildList {
+    description: String, photos: Map<FaceDirection, ByteArray>, registrationId: String): List<ByteArray> = buildList {
     fun text(value: String) = value.toByteArray(Charsets.UTF_8)
-    mapOf("name" to name.trim(), "department" to department.trim(), "description" to description.trim())
+    mapOf("name" to name.trim(), "affiliation" to department.trim(), "bio" to description.trim(), "registration_id" to registrationId)
         .forEach { (field, value) ->
             add(text("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"\r\n\r\n$value\r\n"))
         }
@@ -106,13 +167,13 @@ internal fun parseRegistrationResponse(code: Int, contentType: String, response:
     val json = try { JSONObject(response) } catch (_: Exception) {
         throw IllegalStateException("登録結果のJSONを読み取れません。PC側で登録状況を確認してください")
     }
-    if (code !in 200..299 || json.opt("registered") != true) {
+    if (code !in 200..299 || json.opt("success") != true) {
         val message = when (code) {
             413 -> "写真のサイズが大きすぎます。撮り直してください"
-            else -> (json.opt("error") as? String)?.takeIf { it.isNotBlank() }?.take(300)
+            else -> ((json.opt("message") as? String) ?: (json.opt("detail") as? String))?.takeIf { it.isNotBlank() }?.take(300)
                 ?: "登録できませんでした（HTTP $code）"
         }
-        if (code in 400..499 || (code in 200..299 && json.opt("registered") == false))
+        if (code in 400..499 || (code in 200..299 && json.opt("success") == false))
             throw RegistrationRejected(message)
         throw IllegalStateException(message)
     }

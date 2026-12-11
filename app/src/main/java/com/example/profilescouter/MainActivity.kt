@@ -32,15 +32,32 @@ import com.example.profilescouter.ui.connection.ConnectionPanel
 import com.example.profilescouter.ui.conversation.ConversationScreen
 import com.example.profilescouter.ui.conversation.ConversationViewModel
 import com.example.profilescouter.ui.registration.OwnProfileScreen
+import com.example.profilescouter.ui.registration.RegistrationViewModel
 import com.example.profilescouter.ui.scouter.SpatialScouter
 import com.example.profilescouter.ui.settings.SettingsScreen
 import com.example.profilescouter.ui.theme.ProfileScouterTheme
 
 class MainActivity : ComponentActivity() {
+    private var xReturned by mutableStateOf(false)
+
+    private fun handleXReturn(value: Intent?) {
+        val uri = value?.data ?: return
+        if (value.action != Intent.ACTION_VIEW || uri.scheme != "profilescouter" || uri.host != "x" || uri.path != "/callback") return
+        ViewModelProvider(this)[RegistrationViewModel::class.java].acceptXReturn(uri.getQueryParameter("registration_id"))
+        xReturned = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleXReturn(intent)
         val conversations = ViewModelProvider(this)[ConversationViewModel::class.java]
-        setContent { ProfileScouterTheme { ScouterScreen(conversations) } }
+        setContent { ProfileScouterTheme { ScouterScreen(conversations, xReturned) { xReturned = false } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleXReturn(intent)
     }
 }
 
@@ -51,15 +68,18 @@ private enum class Screen(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun ScouterScreen(conversations: ConversationViewModel) {
+private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boolean, onReturnHandled: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val display = remember { context.getSharedPreferences("scouter_display", 0) }
     var showBoxes by rememberSaveable { mutableStateOf(display.getBoolean("boxes", false)) }
     var analysisEnabled by rememberSaveable { mutableStateOf(display.getBoolean("analysis", true)) }
-    var screen by rememberSaveable { mutableStateOf(Screen.CAMERA) }
+    var screen by rememberSaveable { mutableStateOf(if (xReturned) Screen.PEOPLE else Screen.CAMERA) }
     var showConnection by rememberSaveable { mutableStateOf(false) }
-    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showProfile by rememberSaveable { mutableStateOf(xReturned) }
+    LaunchedEffect(xReturned) {
+        if (xReturned) { screen = Screen.PEOPLE; showProfile = true; onReturnHandled() }
+    }
     fun cameraGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var granted by remember { mutableStateOf(cameraGranted()) }
     var requested by rememberSaveable { mutableStateOf(false) }

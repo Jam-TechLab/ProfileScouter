@@ -99,6 +99,7 @@ internal class ConversationViewModel(application: Application) : AndroidViewMode
         getApplication<Application>().getSharedPreferences("own_profile", 0).edit()
             .putLong("person_id", person.personId).putString("name", person.name)
             .putString("department", person.affiliation).putString("description", person.bio)
+            .remove("x_id").remove("x_username")
             .putString("photo_path", avatar(person).path).apply()
     }
 

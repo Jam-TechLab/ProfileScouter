@@ -63,8 +63,8 @@ class RegistrationClientTest {
                     check(headerBytes.size() < 16000)
                 }
                 val headers = headerBytes.toString("UTF-8")
-                val size = headers.lineSequence().first { it.startsWith("Content-Length:", true) }
-                    .substringAfter(':').trim().toInt()
+                val size = headers.lineSequence().firstOrNull { it.startsWith("Content-Length:", true) }
+                    ?.substringAfter(':')?.trim()?.toInt() ?: 0
                 val body = ByteArray(size); input.readFully(body)
                 val bytes = response.toByteArray(Charsets.UTF_8)
                 socket.getOutputStream().use {
@@ -100,7 +100,7 @@ class RegistrationClientTest {
                     .substringAfter(':').trim().toInt()
                 val body = ByteArray(length)
                 input.readFully(body)
-                val response = """{"registered":true,"person_id":123}""".toByteArray()
+                val response = """{"success":true,"person_id":123}""".toByteArray()
                 socket.getOutputStream().use {
                     it.write("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: ${response.size}\r\nConnection: close\r\n\r\n".toByteArray())
                     it.write(response)
@@ -111,7 +111,7 @@ class RegistrationClientTest {
         try {
             val photos = FaceDirection.entries.associateWith { "JPEG-${it.name}".toByteArray() }
             val id = RegistrationRepository("127.0.0.1:${server.localPort}")
-                .register(" 登録テスト ", "情報工学科", "音楽が好き", photos)
+                .register(" 登録テスト ", "情報工学科", "音楽が好き", photos, "test-session-123456")
             val (headers, requestBody) = received.get(5, TimeUnit.SECONDS)
             val contentType = headers.lineSequence().first { it.startsWith("Content-Type:", true) }
                 .substringAfter(':').trim()
@@ -120,8 +120,12 @@ class RegistrationClientTest {
             assertTrue(headers.lineSequence().any { it.equals("Accept: application/json", true) })
             assertTrue(contentType.startsWith("multipart/form-data; boundary="))
             assertTrue(requestBody.contains("name=\"name\"\r\n\r\n登録テスト\r\n"))
-            assertTrue(requestBody.contains("name=\"department\"\r\n\r\n情報工学科"))
-            assertTrue(requestBody.contains("name=\"description\"\r\n\r\n音楽が好き"))
+            assertTrue(requestBody.contains("name=\"affiliation\"\r\n\r\n情報工学科"))
+            assertTrue(requestBody.contains("name=\"bio\"\r\n\r\n音楽が好き"))
+            assertTrue(requestBody.contains("name=\"registration_id\"\r\n\r\ntest-session-123456"))
+            assertTrue(requestBody.contains("name=\"front_image\""))
+            assertTrue(requestBody.contains("name=\"left_image\""))
+            assertTrue(requestBody.contains("name=\"right_image\""))
             FaceDirection.entries.forEach {
                 assertTrue(requestBody.contains("name=\"${it.field}\"; filename="))
                 assertTrue(requestBody.contains("JPEG-${it.name}"))
@@ -138,13 +142,13 @@ class RegistrationClientTest {
     @Test fun malformedReceiptIsNotAccepted() {
         listOf("true", "1.5", "-1", "\"123\"").forEach { id ->
             assertThrows(IllegalStateException::class.java) {
-                parseRegistrationResponse(201, "application/json", """{"registered":true,"person_id":$id}""")
+                parseRegistrationResponse(201, "application/json", """{"success":true,"person_id":$id}""")
             }
         }
     }
     @Test fun inputErrorKeepsServerMessage() {
         val error = assertThrows(RegistrationRejected::class.java) {
-            parseRegistrationResponse(400, "application/json; charset=utf-8", """{"registered":false,"error":"左側面の顔が見つかりません"}""")
+            parseRegistrationResponse(400, "application/json; charset=utf-8", """{"success":false,"message":"左側面の顔が見つかりません"}""")
         }
         assertEquals("左側面の顔が見つかりません", error.message)
     }
@@ -156,12 +160,48 @@ class RegistrationClientTest {
     }
     @Test fun missingPhotoIsRejectedBeforeNetwork() {
         assertThrows(IllegalArgumentException::class.java) {
-            RegistrationRepository("127.0.0.1:1").register("名前", "", "", mapOf(FaceDirection.FRONT to byteArrayOf(1)))
+            RegistrationRepository("127.0.0.1:1").register("名前", "", "", mapOf(FaceDirection.FRONT to byteArrayOf(1)), "test-session-123456")
         }
     }
     @Test fun webFormLengthLimitsAreSupported() {
         validateRegistration("名".repeat(100), "所".repeat(100), "文".repeat(1000))
         assertThrows(IllegalArgumentException::class.java) { validateRegistration("", "", "") }
         assertThrows(IllegalArgumentException::class.java) { validateRegistration("名前", "", "文".repeat(1001)) }
+    }
+
+    @Test fun startsAndroidSessionAtConfiguredServer() {
+        updateServer(200, """{"success":true,"registration_id":"test-session-123456"}""") { client, received ->
+            val id = client.startXRegistration()
+            assertEquals("test-session-123456", id)
+            assertTrue(received().first.startsWith("POST /registration/start?client=android HTTP/1.1"))
+            assertTrue(client.xLoginUrl(id).endsWith("/x/login?registration_id=$id"))
+        }
+    }
+
+    @Test fun authenticationNeedsMatchingSessionAndConfirmedUser() {
+        updateServer(200, """{"registration_id":"test-session-123456","status":"x_authenticated","x_authenticated":true,"user":{"id":"42","username":"sample","name":"例","description":"音楽"}}""") { client, received ->
+            assertEquals("sample", client.xStatus("test-session-123456").user!!.username)
+            assertTrue(received().first.startsWith("GET /registration/test-session-123456/status HTTP/1.1"))
+        }
+        updateServer(200, """{"registration_id":"another-session-123456","status":"x_authenticated","x_authenticated":true}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.xStatus("test-session-123456") }; received()
+        }
+        updateServer(200, """{"registration_id":"test-session-123456","status":"x_authenticated","x_authenticated":false}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.xStatus("test-session-123456") }; received()
+        }
+    }
+
+    @Test fun summaryStartsAndPollsWithoutTreatingPendingAsReady() {
+        updateServer(200, """{"status":"pending","summary":null,"post_count":0}""") { client, received ->
+            assertEquals("pending", client.xSummary("test-session-123456", start = true).status)
+            assertTrue(received().first.startsWith("POST /registration/test-session-123456/summary HTTP/1.1"))
+        }
+        updateServer(200, """{"status":"ready","summary":"音楽が好きです。","post_count":3}""") { client, received ->
+            assertEquals("音楽が好きです。", client.xSummary("test-session-123456").summary)
+            assertTrue(received().first.startsWith("GET /registration/test-session-123456/summary HTTP/1.1"))
+        }
+        updateServer(200, """{"status":"ready","summary":""}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.xSummary("test-session-123456") }; received()
+        }
     }
 }

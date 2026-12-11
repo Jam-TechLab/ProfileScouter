@@ -62,11 +62,13 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   The front preview is mirrored; saved photos explicitly disable horizontal mirroring.
   Use the same configured server as recognition and history. Existing people are
   edited using their ID, never by registering again. The update API awaits PC implementation.
-  X linking has an early, separate entry and is marked as being prepared.
-- X linking: explain the planned data use and browser authorization briefly.
-  The launch URL is configured in Settings until the PC implementation is shared. Opening
-  the browser does not prove successful linking. There is no simulated success,
-  account data, token exchange or invented backend endpoint.
+  New registration starts with mandatory X authentication before profile input.
+- X linking: explain data use and browser authorization briefly. Use the same PC
+  connection as recognition and history. Validate the registration session on return;
+  opening the browser alone does not prove successful linking. Show the X account
+  and draft as separate sections, with explicit buttons to apply the contents.
+  Summary loading does not block input or photos. Failure offers manual input and
+  retry. Keep authorization errors separate from summary failure; do not invent a draft.
 
 ## Validation
 

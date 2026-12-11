@@ -1,42 +1,39 @@
 # ProfileScouter 認識API v1
 
-## 人物登録API（2026-11-06 Android実装）
+## 人物登録API（2026-12-11 新DB・X連携に更新）
 
 サイトの入力・3方向撮影をComposeへ移管する。特徴量抽出とDB保存はPCで実行。
-登録先は登録画面で独立に設定し、認識用の8000番設定とは分ける。
-例：`192.168.1.10:5000`。http:// は省略可。送信先パスは `/register` 固定。
-
-2026-11-06 15:09更新のapi.zipは、以下のJSON登録応答と0.0.0.0:5000待受に対応。
-DB・顔モデルをスタブにしたFlaskテストで成功201、失敗400/413/500、ブラウザHTML応答を確認済み。
-実PCへの配置・実モデル／DBを使う登録・Android実機との結合は未検証。
+登録・認識・履歴・X連携は「設定 → PCに接続」の同じベースURLを使う。
+http:// は省略可。登録パスは `/register` 固定。旧Flask版の登録項目名から変更した。
 
 `POST /register`、`Accept: application/json`、`Content-Type: multipart/form-data`。
 
 | 項目 | 内容 |
 | --- | --- |
 | name | 必須、100文字以内 |
-| department | 任意、100文字以内 |
-| description | 任意、1000文字以内 |
-| photo_front | 正面JPEG |
-| photo_left | 本人の左側面JPEG |
-| photo_right | 本人の右側面JPEG |
+| affiliation | 任意、100文字以内 |
+| bio | 任意、1000文字以内 |
+| registration_id | X認証済みの登録セッションID、必須 |
+| front_image | 正面JPEG |
+| left_image | 本人の左側面JPEG |
+| right_image | 本人の右側面JPEG |
 
 写真は向きを補正し最大辺1280pxのJPEGにして送る。正面はML Kitで1人の顔を確認。
 左右の横顔は端末の顔検出を必須にせず、最終的な顔特徴量抽出の可否はPCが判断する。
 フォーム全体15MB以下。接続タイムアウト5秒・読取タイムアウト60秒。
 登録写真は切り抜かず、撮影写真全体を送る。認識用face_crop契約とは別。
 
-成功：HTTP 201、`Content-Type: application/json`。
+成功：HTTP 200または201、`Content-Type: application/json`。
 
 ```json
-{"registered":true,"person_id":123}
+{"success":true,"person_id":123}
 ```
 
 person_idは正の整数。追加のname/attributesは任意で、Androidは必須扱いしない。
 入力失敗400・サイズ超過413・内部失敗500：
 
 ```json
-{"registered":false,"error":"登録できない理由"}
+{"success":false,"message":"登録できない理由"}
 ```
 
 HTML・不正JSON・不正IDは成功扱いしない。自動リトライやリダイレクトは行わない。
@@ -47,6 +44,29 @@ HTML・不正JSON・不正IDは成功扱いしない。自動リトライやリ�
 
 既存の端末内仮登録データは自動送信・移行・削除しない。今回の画面は新規登録専用で、
 PC側データの編集・削除やフォロー認可は未対応。
+
+### X認証とプロフィール案
+
+1. `POST /registration/start?client=android` → `{"success":true,"registration_id":"..."}` 。登録IDは16〜128字の英数字・ハイフン・アンダースコア。
+2. 外部ブラウザで `GET /x/login?registration_id=...` 。PCがOAuth 2.0 PKCE/S256とstateを管理。
+3. PCの `/x/callback` で認証後、固定の `profilescouter://x/callback?registration_id=...` へ303で戻す。認証キャンセル・失敗時も、検証済みstateがあれば戻す。任意の復帰URLは受けない。
+4. Androidは開始したIDと照合し `GET /registration/{id}/status` を取得。status、x_authenticated、userの3つで確認する。ブラウザからの復帰自体を成功とは扱わない。
+5. `POST /registration/{id}/summary` で作成開始、`GET /registration/{id}/summary` で2秒ごとに確認。1リクエストは15秒、待機は最大15分。重複POSTで同じ処理を増やさない。
+
+```json
+{"registration_id":"...","status":"x_authenticated","x_authenticated":true,"user":{"id":"42","username":"sample","name":"表示名","description":"自己紹介"}}
+```
+
+```json
+{"status":"ready","summary":"プロフィール案の本文","post_count":5,"message":""}
+```
+
+要約の状態はpending/ready/unavailable/error。pending時はsummary:null。ready以外を案として反映しない。
+自己紹介と直近20件までの本人投稿を使い、返信・リポストは除く。100〜200字程度を指示するが、情報が少なければ短くする。
+投稿なし・取得失敗・要約失敗は手入力で継続可。X認証の必須条件は維持する。
+作成済み案はセッションに保持し、本人が確認して登録するまでDBへ書かない。Xの案と会話要約を混同しない。
+PC側の登録セッション30分、OAuth state10分。再起動や複数worker間でセッションは共有されないため、単一workerで実行。
+元の新zipに自動復帰・投稿取得・要約APIはないため、PC側拡張の反映が必要。
 
 ---
 
