@@ -169,12 +169,12 @@ private fun PersonAvatar(person: Encounter, model: ConversationViewModel, modifi
 }
 
 @Composable
-private fun PersonTile(name: String, path: String, revision: Int, modifier: Modifier,
+internal fun PersonTile(name: String, path: String, revision: Int, modifier: Modifier,
     isOwn: Boolean = false, onClick: () -> Unit) {
     val bitmap by produceState<Bitmap?>(null, path, revision) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
     }
-    DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
+    // Composeが描画中の画像を参照し続けるため、明示的にrecycleせずGCへ任せる。
     Surface(onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.medium,
         color = Color.Transparent) {
         Column(Modifier.padding(vertical = ScouterSpace.md, horizontal = ScouterSpace.xs), horizontalAlignment = Alignment.CenterHorizontally,

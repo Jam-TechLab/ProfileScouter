@@ -226,13 +226,13 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun RegistrationPhotoPreview(path: String, label: String) {
+internal fun RegistrationPhotoPreview(path: String, label: String) {
     val bitmap by produceState<Bitmap?>(null, path) {
         value = null
         value = if (path.isEmpty()) null else withContext(Dispatchers.IO) { runCatching { readRegistrationPhoto(File(path)) }.getOrNull() }
     }
     val current = bitmap
-    DisposableEffect(current) { onDispose { current?.recycle() } }
+    // 画面切替後も描画側が参照する場合がある。表示用BitmapはGCで解放する。
     if (current != null) Image(current.asImageBitmap(), "$label の撮影画像",
         Modifier.fillMaxWidth().height(150.dp), contentScale = ContentScale.Fit)
     else Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
