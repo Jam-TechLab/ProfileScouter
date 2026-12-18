@@ -60,7 +60,7 @@ internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> 
 @Composable
 internal fun XImportProgress(result: XImportStatus) {
     Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-        Text("Xの投稿", style = MaterialTheme.typography.titleMedium)
+        Text(if (result.isDemo) "Xの投稿（デモ）" else "Xの投稿", style = MaterialTheme.typography.titleMedium)
         if (result.status in setOf("pending", "fetching", "analyzing")) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(result.message, style = MaterialTheme.typography.bodyMedium)

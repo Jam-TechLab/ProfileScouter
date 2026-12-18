@@ -196,11 +196,12 @@ class RegistrationClientTest {
             assertEquals("pending", client.xImport("test-session-123456", start = true).status)
             assertTrue(received().first.startsWith("POST /registration/test-session-123456/import HTTP/1.1"))
         }
-        updateServer(200, """{"status":"ready","fetched_count":20,"analyzed_count":18,"registered_count":3}""") { client, received ->
+        updateServer(200, """{"status":"ready","fetched_count":20,"analyzed_count":18,"registered_count":3,"source":"demo"}""") { client, received ->
             val result = client.xImport("test-session-123456")
             assertEquals(20, result.fetchedCount)
             assertEquals(18, result.analyzedCount)
             assertEquals(3, result.registeredCount)
+            assertTrue(result.isDemo)
             assertTrue(received().first.startsWith("GET /registration/test-session-123456/import HTTP/1.1"))
         }
         updateServer(200, """{"status":"unknown"}""") { client, received ->

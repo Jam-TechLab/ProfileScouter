@@ -114,9 +114,9 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                     }
                 }
             } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
-                xImport = XImportStatus("error", "取り込み結果の確認を終了しました。PC側では処理が続いている可能性があります。", 0, 0, 0)
+                xImport = xImport?.copy(status = "error", message = "取り込み結果の確認を終了しました。PC側では処理が続いている可能性があります。")
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { xImport = XImportStatus("error", "投稿の取り込み結果を確認できません。プロフィールの登録は完了しています。", 0, 0, 0) }
+            catch (_: Exception) { xImport = xImport?.copy(status = "error", message = "投稿の取り込み結果を確認できません。プロフィールの登録は完了しています。") }
         }
     }
 

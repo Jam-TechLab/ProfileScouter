@@ -133,7 +133,8 @@ internal fun parseXImportStatus(json: JSONObject): XImportStatus {
         "投稿の取り込み状態を確認できませんでした"
     }
     return XImportStatus(status, (json.opt("message") as? String).orEmpty(),
-        json.optInt("fetched_count", 0), json.optInt("analyzed_count", 0), json.optInt("registered_count", 0))
+        json.optInt("fetched_count", 0), json.optInt("analyzed_count", 0), json.optInt("registered_count", 0),
+        json.optString("source") == "demo")
 }
 
 private fun java.io.Reader.readTextLimited(): String {
