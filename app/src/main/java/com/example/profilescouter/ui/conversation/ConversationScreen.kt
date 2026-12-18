@@ -1,5 +1,5 @@
 /*
- * 自分と会った人の一覧、人物プロフィール、共有会話履歴、音声送信の状況を表示する。
+ * プロフィール登録への入口、会った人の一覧、人物情報・会話履歴・送信状況を表示する。
  */
 package com.example.profilescouter.ui.conversation
 
@@ -8,6 +8,7 @@ import com.example.profilescouter.ui.designsystem.ScouterPage
 import com.example.profilescouter.ui.designsystem.ScouterNotice
 import com.example.profilescouter.ui.designsystem.ScouterSpace
 import com.example.profilescouter.ui.designsystem.ScouterIconButton
+import com.example.profilescouter.ui.designsystem.ScouterAction
 import com.example.profilescouter.R
 
 import android.graphics.Bitmap
@@ -30,7 +31,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -51,6 +51,10 @@ internal fun ConversationScreen(model: ConversationViewModel, onOwnProfile: () -
     ScouterPage(person?.name ?: "会った人", if (person == null) "相手を選ぶと、プロフィールと会話履歴を確認できます。"
         else "プロフィールと共有の会話履歴。他の端末で記録した会話も含みます。") {
         if (person == null) {
+            ScouterAction(if (ownId > 0) "プロフィール" else "プロフィール登録",
+                if (ownId > 0) ownProfile.getString("name", "").orEmpty() else "X連携・顔写真の登録",
+                onOwnProfile)
+            HorizontalDivider()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("最近会った人", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 ScouterIconButton(R.drawable.ic_refresh, "会った人を更新", { model.refreshEncounters() }, enabled = !model.peopleLoading)
@@ -60,16 +64,11 @@ internal fun ConversationScreen(model: ConversationViewModel, onOwnProfile: () -
             if (model.avatarErrors.isNotEmpty()) ScouterNotice(
                 "顔写真を保存できない人物がいます。カメラでもう一度認識してください。\n${model.avatarErrors.values.first()}", isError = true)
             if (model.encounters.isEmpty()) Text("カメラで人物を認識すると、ここに追加されます。")
-            val people = listOf<Encounter?>(null) +
-                model.encounters.filter { it.personId != ownId }.sortedByDescending { it.lastSeen }
+            val people = model.encounters.filter { it.personId != ownId }.sortedByDescending { it.lastSeen }
             people.chunked(3).forEach { entries ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
                     entries.forEach { entry ->
-                        if (entry == null) PersonTile(ownProfile.getString("name", "").orEmpty().ifBlank { "自分" },
-                            ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty(),
-                            model.avatarRevision, Modifier.weight(1f),
-                            isOwn = true, onClick = onOwnProfile)
-                        else PersonAvatar(entry, model, Modifier.weight(1f)) { person = entry; model.loadHistory(entry) }
+                        PersonAvatar(entry, model, Modifier.weight(1f)) { person = entry; model.loadHistory(entry) }
                     }
                     repeat(3 - entries.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -171,8 +170,7 @@ private fun PersonAvatar(person: Encounter, model: ConversationViewModel, modifi
 }
 
 @Composable
-internal fun PersonTile(name: String, path: String, revision: Int, modifier: Modifier,
-    isOwn: Boolean = false, onClick: () -> Unit) {
+internal fun PersonTile(name: String, path: String, revision: Int, modifier: Modifier, onClick: () -> Unit) {
     val bitmap by produceState<Bitmap?>(null, path, revision) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
     }
@@ -189,8 +187,6 @@ internal fun PersonTile(name: String, path: String, revision: Int, modifier: Mod
             }
             Text(name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (isOwn && name != "自分") Text("自分", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

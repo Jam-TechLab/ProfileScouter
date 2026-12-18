@@ -46,6 +46,9 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
 - Navigation: Camera / People / Settings are separate top-level destinations.
   Profiles, including your own, belong under People. Settings contains connection,
   recording duration and camera display preferences. No address fields in profile forms.
+  PC connection opens as a normal detail page with a back arrow, matching the
+  profile flow. Return to the actual calling destination, including Camera.
+  The connection check keeps back disabled while running. Do not use a bottom sheet.
 - Camera: a compact lower control area with a central 64 dp microphone/stop
   button. Its position stays fixed as the action changes. Pause/play is secondary
   on the left; PC connection is on the right. Show short off/waiting/recording states,
@@ -56,8 +59,11 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
   preview. Omit empty fields; measure height from rendered text. The tap target
   uses that same height. Tap a matched profile to read the full text. Keep diagnostics
   hidden by default. Do not change world positioning or clamp profiles into view.
-- People: round cached face photos and centered names in three columns, without
-  individual card backgrounds or repeated action labels.
+- People: an explicit profile-registration entry sits above the encountered-person
+  directory, with "X linking / face photos" as its supporting purpose. Once registered,
+  it becomes a profile entry with the saved name. Keep self-management distinct from
+  viewing encountered people. Use round cached photos and centered names in three
+  columns for the directory, without individual backgrounds or repeated action labels.
 - History: timestamp and summary form a single item; latest first. Connection URL
   and fetch metadata are available under a secondary disclosure. Cache failure
   notices remain visible. Do not close scrollable history with a vertical swipe.
@@ -118,6 +124,17 @@ remain tied to this product's encounter workflow.
   implementation explanations from the success screen.
 
 ## Validation
+
+Navigation references: the HQ catalog's Jakob's Law and Law of Proximity informed
+consistent detail navigation and grouping registration separately from encountered
+people. Apple's Contacts guide was also reviewed for its distinct creation action.
+The references were read as published text, not a visual inspection of their apps.
+Keep this app's three destinations and mandatory-X registration flow; do not copy
+another app's appearance or infer that a named principle proves usability.
+
+https://lawsofux.com/jakobs-law/
+https://lawsofux.com/law-of-proximity/
+https://support.apple.com/en-au/guide/iphone/iph3e0ca2db/ios
 
 Build and unit tests check implementation, not visual quality. Check the Pixel 8a
 with light/dark camera scenes, multiple people, missing affiliation, long Japanese

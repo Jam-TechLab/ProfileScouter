@@ -96,6 +96,10 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
         OwnProfileScreen(onClose = { showProfile = false })
         return
     }
+    if (showConnection) {
+        ConnectionPanel(onDismiss = { showConnection = false })
+        return
+    }
     BackHandler(enabled = screen != Screen.CAMERA) { screen = Screen.CAMERA }
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
@@ -116,7 +120,7 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
                 Screen.CAMERA -> if (granted) SpatialScouter(Modifier.fillMaxSize(),
                     showFaceBoxes = showBoxes, analysisEnabled = analysisEnabled,
                     onEnableAnalysis = { analysisEnabled = true; display.edit().putBoolean("analysis", true).apply() },
-                    onOpenConnection = { screen = Screen.SETTINGS; showConnection = true }, conversations = conversations)
+                    onOpenConnection = { showConnection = true }, conversations = conversations)
                 else Column(Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("カメラへのアクセス", style = MaterialTheme.typography.titleLarge)
@@ -129,5 +133,4 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
             }
         }
     }
-    if (showConnection) ConnectionPanel(onDismiss = { showConnection = false })
 }

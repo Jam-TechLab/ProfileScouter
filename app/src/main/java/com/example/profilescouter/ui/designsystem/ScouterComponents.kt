@@ -1,5 +1,5 @@
 /*
- * 余白の共通値と、設定シート・操作行・選択肢・通知などの再利用できるUI部品を定義する。
+ * 余白の共通値と、共通ページ・操作行・選択肢・通知などのUI部品を定義する。
  */
 package com.example.profilescouter.ui.designsystem
 
@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.annotation.DrawableRes
@@ -49,18 +48,19 @@ internal fun ScouterIconButton(@DrawableRes icon: Int, label: String, onClick: (
 
 /** 一覧・履歴・設定の共通ページ。縦操作は本文のスクロールに使う。 */
 @Composable
-internal fun ScouterPage(title: String, subtitle: String,
+internal fun ScouterPage(title: String, subtitle: String, onBack: (() -> Unit)? = null, backEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = ScouterSpace.lg)
                     .padding(top = ScouterSpace.lg, bottom = ScouterSpace.sm),
                     verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) ScouterIconButton(R.drawable.ic_back, "戻る", onBack, enabled = backEnabled)
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 }
                 key(title) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
-                        .padding(horizontal = ScouterSpace.lg).padding(bottom = ScouterSpace.lg),
+                        .imePadding().padding(horizontal = ScouterSpace.lg).padding(bottom = ScouterSpace.lg),
                         verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -69,30 +69,6 @@ internal fun ScouterPage(title: String, subtitle: String,
                 }
             }
         }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ScouterSheet(title: String, subtitle: String, onDismiss: () -> Unit,
-    dismissEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = { if (dismissEnabled) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-            confirmValueChange = { dismissEnabled || it != SheetValue.Hidden }),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.86f)
-            .imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(horizontal = ScouterSpace.lg).padding(bottom = ScouterSpace.lg),
-            verticalArrangement = Arrangement.spacedBy(ScouterSpace.md)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                ScouterIconButton(R.drawable.ic_close, "閉じる", onDismiss, enabled = dismissEnabled)
-            }
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            content()
-        }
-    }
 }
 
 @Composable

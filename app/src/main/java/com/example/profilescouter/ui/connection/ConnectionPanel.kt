@@ -1,5 +1,5 @@
 /*
- * 顔認識・登録・履歴で共通のPC接続先と、APIパスを設定・接続確認する画面。
+ * 共通のPC接続先とAPIパスを設定・確認する詳細画面。戻ると呼び出し元へ戻る。
  */
 package com.example.profilescouter.ui.connection
 
@@ -7,7 +7,8 @@ import com.example.profilescouter.core.network.normalizeEndpointPath
 import com.example.profilescouter.core.network.normalizeServerUrl
 import com.example.profilescouter.data.recognition.RecognitionRepository
 import com.example.profilescouter.ui.designsystem.ScouterNotice
-import com.example.profilescouter.ui.designsystem.ScouterSheet
+import com.example.profilescouter.ui.designsystem.ScouterPage
+import androidx.activity.compose.BackHandler
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +33,7 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
     var imagePath by remember { mutableStateOf(preferences.getString("recognition_path", "/recognize").orEmpty()) }
     var result by remember { mutableStateOf("PCのアドレスを入力して、接続を確認してください。") }
     val scope = rememberCoroutineScope()
+    BackHandler { if (!busy) onDismiss() }
     fun saveSettings(): String {
         val base = normalizeServerUrl(url)
         val health = normalizeEndpointPath(healthPath)
@@ -59,8 +61,8 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
         }
     }
 
-    ScouterSheet("PCに接続", "顔認識・プロフィール登録・会話履歴で同じ接続先を使います。", onDismiss,
-        dismissEnabled = !busy) {
+    ScouterPage("PCに接続", "顔認識・プロフィール登録・会話履歴の接続先", onBack = onDismiss,
+        backEnabled = !busy) {
                 OutlinedTextField(value = url, onValueChange = { url = it }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("PCのアドレス") }, placeholder = { Text("192.168.1.10:8000") },
