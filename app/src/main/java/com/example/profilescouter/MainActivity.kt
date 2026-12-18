@@ -73,10 +73,11 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
     val owner = LocalLifecycleOwner.current
     val display = remember { context.getSharedPreferences("scouter_display", 0) }
     val setup = remember { context.getSharedPreferences("first_use", 0) }
-    val ownProfile = remember { context.getSharedPreferences("own_profile", 0) }
     val connection = remember { context.getSharedPreferences("server_connection", 0) }
-    var firstUse by rememberSaveable { mutableStateOf(!setup.getBoolean("finished", false) &&
-        ownProfile.getLong("person_id", 0) <= 0) }
+    // 上書きインストール後も入口を確認できるよう、完了状態をインストール日時に紐付ける。
+    val installedAt = remember { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }
+    var firstUse by rememberSaveable { mutableStateOf(!setup.getBoolean("finished", false) ||
+        setup.getLong("installation_time", 0) != installedAt) }
     val needsConnection = connection.getString("base_url", "").isNullOrBlank()
     var showBoxes by rememberSaveable { mutableStateOf(display.getBoolean("boxes", false)) }
     var analysisEnabled by rememberSaveable { mutableStateOf(display.getBoolean("analysis", true)) }
@@ -85,7 +86,7 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
     var showConnection by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(xReturned) }
     fun finishFirstUse() {
-        setup.edit().putBoolean("finished", true).apply()
+        setup.edit().putBoolean("finished", true).putLong("installation_time", installedAt).apply()
         firstUse = false; showWelcome = false; showConnection = false; showProfile = false; screen = Screen.CAMERA
     }
     LaunchedEffect(xReturned) {
