@@ -1,5 +1,5 @@
 /*
- * 初回の接続・任意の登録と、カメラ・会った人・設定の画面遷移を管理する。
+ * 初回のウェルカム画面・接続・任意の登録と、カメラ・会った人・設定の画面遷移を管理する。
  */
 package com.example.profilescouter
 
@@ -81,14 +81,15 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
     var showBoxes by rememberSaveable { mutableStateOf(display.getBoolean("boxes", false)) }
     var analysisEnabled by rememberSaveable { mutableStateOf(display.getBoolean("analysis", true)) }
     var screen by rememberSaveable { mutableStateOf(if (xReturned) Screen.PEOPLE else Screen.CAMERA) }
-    var showConnection by rememberSaveable { mutableStateOf(firstUse && needsConnection && !xReturned) }
-    var showProfile by rememberSaveable { mutableStateOf(xReturned || (firstUse && !needsConnection)) }
+    var showWelcome by rememberSaveable { mutableStateOf(firstUse && !xReturned) }
+    var showConnection by rememberSaveable { mutableStateOf(false) }
+    var showProfile by rememberSaveable { mutableStateOf(xReturned) }
     fun finishFirstUse() {
         setup.edit().putBoolean("finished", true).apply()
-        firstUse = false; showConnection = false; showProfile = false; screen = Screen.CAMERA
+        firstUse = false; showWelcome = false; showConnection = false; showProfile = false; screen = Screen.CAMERA
     }
     LaunchedEffect(xReturned) {
-        if (xReturned) { screen = Screen.PEOPLE; showProfile = true; onReturnHandled() }
+        if (xReturned) { showWelcome = false; screen = Screen.PEOPLE; showProfile = true; onReturnHandled() }
     }
     fun cameraGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var granted by remember { mutableStateOf(cameraGranted()) }
@@ -101,6 +102,13 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if (showWelcome && !xReturned) {
+        WelcomeScreen(onStart = {
+            showWelcome = false
+            if (needsConnection) showConnection = true else showProfile = true
+        }, onSkip = ::finishFirstUse)
+        return
     }
     if (showProfile) {
         OwnProfileScreen(initialSetup = firstUse, onClose = {
@@ -145,6 +153,30 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
                     }) { Text("アプリの設定を開く") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeScreen(onStart: () -> Unit, onSkip: () -> Unit) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            Icon(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
+                modifier = Modifier.size(180.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("Profile Scouter", style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.height(16.dp))
+            Text("顔の横に、プロフィールと会話の記録を。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text("はじめる")
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) { Text("あとで登録") }
         }
     }
 }
