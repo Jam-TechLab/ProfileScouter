@@ -1,5 +1,5 @@
 /*
- * 3方向の顔写真とプロフィールを登録APIへ送り、JSON応答から登録の成否と登録IDを確認する。
+ * X認証の状態確認、3方向の顔写真・プロフィール登録、登録後の投稿取り込みをPCへ依頼する。
  */
 package com.example.profilescouter.data.registration
 
@@ -8,7 +8,7 @@ import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.validateRegistration
 import com.example.profilescouter.model.XAccount
 import com.example.profilescouter.model.XRegistrationStatus
-import com.example.profilescouter.model.XProfileDraft
+import com.example.profilescouter.model.XImportStatus
 import com.example.profilescouter.model.validRegistrationSession
 
 import org.json.JSONObject
@@ -43,17 +43,12 @@ internal class RegistrationRepository(baseUrl: String) {
             XAccount(it.getString("id"), it.getString("username"), it.optString("name"), it.optString("description"))
         }
         check(status != "x_authenticated" || (json.opt("x_authenticated") == true && user != null)) { "X認証の結果を確認できませんでした" }
-        return XRegistrationStatus(status, user)
+        return XRegistrationStatus(status, user, (json.opt("message") as? String).orEmpty())
     }
 
-    fun xSummary(id: String, start: Boolean = false): XProfileDraft {
+    fun xImport(id: String, start: Boolean = false): XImportStatus {
         require(validRegistrationSession(id))
-        val json = sessionRequest("/registration/$id/summary", if (start) "POST" else "GET")
-        val result = XProfileDraft(json.getString("status"), (json.opt("summary") as? String).orEmpty(),
-            (json.opt("message") as? String).orEmpty(), json.optInt("post_count", 0))
-        check(result.status in setOf("pending", "ready", "unavailable", "error")) { "要約の状態を確認できませんでした" }
-        check(result.status != "ready" || result.summary.isNotBlank()) { "プロフィール案が空でした" }
-        return result
+        return parseXImportStatus(sessionRequest("/registration/$id/import", if (start) "POST" else "GET"))
     }
 
     private fun sessionRequest(path: String, method: String = "GET"): JSONObject {
@@ -130,6 +125,15 @@ internal class RegistrationRepository(baseUrl: String) {
             return parseRegistrationResponse(code, connection.contentType.orEmpty(), response)
         } finally { connection.disconnect() }
     }
+}
+
+internal fun parseXImportStatus(json: JSONObject): XImportStatus {
+    val status = json.getString("status")
+    check(status in setOf("pending", "fetching", "analyzing", "ready", "unavailable", "error")) {
+        "投稿の取り込み状態を確認できませんでした"
+    }
+    return XImportStatus(status, (json.opt("message") as? String).orEmpty(),
+        json.optInt("fetched_count", 0), json.optInt("analyzed_count", 0), json.optInt("registered_count", 0))
 }
 
 private fun java.io.Reader.readTextLimited(): String {

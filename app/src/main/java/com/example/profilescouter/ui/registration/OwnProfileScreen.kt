@@ -172,11 +172,13 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
                     ProfileReview(name, department, description,
                         ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty())
                     ownProfile.getString("x_username", null)?.let { Text("X：@$it", style = MaterialTheme.typography.bodyMedium) }
+                    model.xImport?.let { XImportProgress(it) }
                 } else if (state is RegistrationState.Done) {
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(40.dp),
                         tint = MaterialTheme.colorScheme.primary)
                     Text(if (personId == null) "登録しました" else "保存しました", style = MaterialTheme.typography.titleLarge)
                     Text(name, style = MaterialTheme.typography.bodyLarge)
+                    model.xImport?.let { XImportProgress(it) }
                 } else if (needsX) {
                     XRegistrationSection(model, ::beginX, onApply = { _, _ -> })
                 } else {

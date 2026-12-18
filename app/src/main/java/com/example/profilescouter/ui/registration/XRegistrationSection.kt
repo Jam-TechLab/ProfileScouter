@@ -1,6 +1,5 @@
 /*
- * 新規登録に必要なX認証、取得情報とプロフィール案の確認・入力への反映を表示する。
- * 認証と要約の成否を分け、生成できない場合は手入力で続けられるようにする。
+ * X認証の確認・入力への反映と、登録後の投稿取得・解析の状態を表示する。
  */
 package com.example.profilescouter.ui.registration
 
@@ -13,19 +12,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.profilescouter.ui.designsystem.*
 import com.example.profilescouter.R
+import com.example.profilescouter.model.XImportStatus
 
 @Composable
 internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> Unit,
     onApply: (String, String) -> Unit) {
     val user = model.xUser
-    val draft = model.xDraft
     var menu by remember { mutableStateOf(false) }
-    var applied by remember(model.xSessionId, draft?.summary) { mutableStateOf(false) }
     if (user == null) {
         Text("Xと連携", style = MaterialTheme.typography.titleLarge)
-        Text("自己紹介と最近の投稿から、プロフィール案を作ります。",
+        Text("ブラウザでXのアカウントを確認します。",
             style = MaterialTheme.typography.bodyLarge)
-        Text("ブラウザでアカウントと取得する情報を確認してください。",
+        Text("登録後に最近の投稿を取得・解析して、プロフィールに追加します。",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (model.xSessionId != null) TextButton(enabled = !model.xBusy, onClick = { model.refreshX() }) { Text("認証状態を確認") }
     } else {
@@ -43,40 +41,13 @@ internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> 
                     DropdownMenuItem(text = { Text("Xの名前と自己紹介を使う") }, onClick = {
                         menu = false; onApply(user.name.ifBlank { user.username }, user.description)
                     })
-                    DropdownMenuItem(text = { Text("案を作り直す") }, enabled = !model.summaryBusy,
-                        onClick = { menu = false; model.requestSummary() })
                     DropdownMenuItem(text = { Text("アカウントを変更") }, onClick = { menu = false; onBeginX() })
                 }
             }
         }
-        when {
-            model.summaryBusy -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("プロフィール案を作成中。先に入力を進められます。",
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-            draft?.status == "ready" -> {
-                Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                    Text("プロフィール案", style = MaterialTheme.typography.titleMedium)
-                    Text(draft.summary, style = MaterialTheme.typography.bodyLarge)
-                    Text("自己紹介と${draft.postCount}件の投稿から作成", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
-                        OutlinedButton(onClick = { onApply(user.name.ifBlank { user.username }, draft.summary); applied = true }) {
-                            Text(if (applied) "もう一度使う" else "名前と案を使う")
-                        }
-                        if (applied) {
-                            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text("反映しました", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-            else -> {
-                ScouterNotice(draft?.message?.ifBlank { "案を作成できませんでした。手入力で続けられます。" }
-                    ?: "手入力で続けられます。")
-                TextButton(onClick = { model.requestSummary() }) { Text("再試行") }
-            }
+        if (user.description.isNotBlank()) Text(user.description, style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = { onApply(user.name.ifBlank { user.username }, user.description) }) {
+            Text("Xの名前と自己紹介を使う")
         }
     }
     model.xProgressMessage?.let { message ->
@@ -84,4 +55,20 @@ internal fun XRegistrationSection(model: RegistrationViewModel, onBeginX: () -> 
         Text(message)
     }
     model.xError?.let { ScouterNotice(it, isError = true) }
+}
+
+@Composable
+internal fun XImportProgress(result: XImportStatus) {
+    Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+        Text("Xの投稿", style = MaterialTheme.typography.titleMedium)
+        if (result.status in setOf("pending", "fetching", "analyzing")) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(result.message, style = MaterialTheme.typography.bodyMedium)
+            Text("この画面を閉じても、PCで処理を続けます。", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (result.status == "ready") {
+            Text("${result.fetchedCount}件取得・${result.analyzedCount}件解析・${result.registeredCount}件のプロフィール情報を保存",
+                style = MaterialTheme.typography.bodyMedium)
+        } else ScouterNotice(result.message, isError = result.status == "error")
+    }
 }

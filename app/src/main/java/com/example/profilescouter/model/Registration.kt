@@ -10,8 +10,9 @@ internal enum class FaceDirection(val field: String, val label: String, val guid
 }
 
 internal data class XAccount(val id: String, val username: String, val name: String, val description: String)
-internal data class XRegistrationStatus(val status: String, val user: XAccount?)
-internal data class XProfileDraft(val status: String, val summary: String, val message: String, val postCount: Int)
+internal data class XRegistrationStatus(val status: String, val user: XAccount?, val message: String = "")
+internal data class XImportStatus(val status: String, val message: String, val fetchedCount: Int,
+    val analyzedCount: Int, val registeredCount: Int)
 
 internal fun validRegistrationSession(value: String): Boolean = value.matches(Regex("[A-Za-z0-9_-]{16,128}"))
 

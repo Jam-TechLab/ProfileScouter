@@ -1,5 +1,6 @@
 /*
- * プロフィール登録の送信中・成功・失敗の状態を保持し、画面回転による重複送信を防ぐ。
+ * X認証・プロフィール登録と、登録後の投稿取り込みの状態を分けて保持する。
+ * 画面回転による重複送信を防ぎ、長い解析はPCへ依頼して結果だけを照会する。
  */
 package com.example.profilescouter.ui.registration
 
@@ -7,7 +8,7 @@ import com.example.profilescouter.data.registration.RegistrationRejected
 import com.example.profilescouter.data.registration.RegistrationRepository
 import com.example.profilescouter.model.FaceDirection
 import com.example.profilescouter.model.XAccount
-import com.example.profilescouter.model.XProfileDraft
+import com.example.profilescouter.model.XImportStatus
 import com.example.profilescouter.core.network.normalizeServerUrl
 
 import androidx.compose.runtime.getValue
@@ -41,10 +42,9 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
     var xProgressMessage: String? by mutableStateOf(null); private set
     val xBusy: Boolean get() = xProgressMessage != null
     var xError: String? by mutableStateOf(null); private set
-    var xDraft: XProfileDraft? by mutableStateOf(null); private set
-    var summaryBusy by mutableStateOf(false); private set
+    var xImport: XImportStatus? by mutableStateOf(null); private set
     private var xServer = ""
-    private var summaryJob: Job? = null
+    private var importJob: Job? = null
     val xAuthenticated: Boolean get() = xUser != null && xSessionId != null
 
     private fun configuredServer() = normalizeServerUrl(getApplication<Application>()
@@ -52,9 +52,8 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
 
     fun beginX(openBrowser: (String) -> Unit) {
         if (xBusy || state == RegistrationState.Sending) return
-        summaryJob?.cancel()
         xProgressMessage = "Xの認証ページを開いています…"
-        xError = null; xUser = null; xSessionId = null; xDraft = null; summaryBusy = false
+        xError = null; xUser = null; xSessionId = null
         viewModelScope.launch {
             try {
                 val base = configuredServer()
@@ -86,8 +85,9 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                 val result = withContext(Dispatchers.IO) { RegistrationRepository(xServer).xStatus(id) }
                 if (id != xSessionId) return@launch
                 when (result.status) {
-                    "x_authenticated" -> { xUser = result.user; xError = null; if (xDraft == null && !summaryBusy) requestSummary() }
+                    "x_authenticated" -> { xUser = result.user; xError = null }
                     "registered" -> { xUser = null; state = RegistrationState.Failed("PCでは登録済みです。再登録せず、登録結果を確認してください", true) }
+                    "x_auth_failed" -> { xUser = null; xError = result.message.ifBlank { "X認証が完了しませんでした。もう一度連携してください" } }
                     else -> { xUser = null; xError = "Xの認証がまだ完了していません。ブラウザで許可してから戻ってください" }
                 }
             } catch (error: CancellationException) { throw error }
@@ -96,33 +96,33 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
         }
     }
 
-    fun requestSummary() {
+    fun importXPosts() {
         val id = xSessionId ?: return
-        if (!xAuthenticated || summaryJob?.isActive == true) return
-        summaryBusy = true; xDraft = null
+        if (state !is RegistrationState.Done || importJob?.isActive == true) return
+        xImport = XImportStatus("pending", "投稿の取り込みを開始しています…", 0, 0, 0)
         val server = xServer
-        summaryJob = viewModelScope.launch {
+        importJob = viewModelScope.launch {
             try {
                 val repository = RegistrationRepository(server)
-                var draft = withContext(Dispatchers.IO) { repository.xSummary(id, start = true) }
+                var result = withContext(Dispatchers.IO) { repository.xImport(id, start = true) }
+                xImport = result
                 withTimeout(900_000) {
-                    while (draft.status == "pending") {
+                    while (result.status in setOf("pending", "fetching", "analyzing")) {
                         delay(2000)
-                        draft = withContext(Dispatchers.IO) { repository.xSummary(id) }
+                        result = withContext(Dispatchers.IO) { repository.xImport(id) }
+                        xImport = result
                     }
                 }
-                if (id == xSessionId) xDraft = draft
             } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
-                if (id == xSessionId) xDraft = XProfileDraft("error", "", "要約の確認がタイムアウトしました。手入力で登録を続けられます。", 0)
+                xImport = XImportStatus("error", "取り込み結果の確認を終了しました。PC側では処理が続いている可能性があります。", 0, 0, 0)
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { if (id == xSessionId) xDraft = XProfileDraft("error", "", "プロフィール案を取得できませんでした。手入力で登録を続けられます。", 0) }
-            finally { if (id == xSessionId) summaryBusy = false }
+            catch (_: Exception) { xImport = XImportStatus("error", "投稿の取り込み結果を確認できません。プロフィールの登録は完了しています。", 0, 0, 0) }
         }
     }
 
     fun reset() {
         if (state == RegistrationState.Sending) return
-        summaryJob?.cancel(); xSessionId = null; xUser = null; xDraft = null; xError = null; summaryBusy = false
+        xSessionId = null; xUser = null; xError = null
         state = RegistrationState.Ready
     }
 
@@ -161,6 +161,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                     registeredId
                 }
                 state = RegistrationState.Done(id)
+                if (personId == null) importXPosts()
             } catch (exception: CancellationException) { throw exception }
             catch (exception: Exception) {
                 val message = when (exception) {

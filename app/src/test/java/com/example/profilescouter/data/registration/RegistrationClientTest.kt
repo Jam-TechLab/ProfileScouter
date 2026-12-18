@@ -191,17 +191,20 @@ class RegistrationClientTest {
         }
     }
 
-    @Test fun summaryStartsAndPollsWithoutTreatingPendingAsReady() {
-        updateServer(200, """{"status":"pending","summary":null,"post_count":0}""") { client, received ->
-            assertEquals("pending", client.xSummary("test-session-123456", start = true).status)
-            assertTrue(received().first.startsWith("POST /registration/test-session-123456/summary HTTP/1.1"))
+    @Test fun postImportStartsOnceAndPollsWithGet() {
+        updateServer(200, """{"status":"pending","message":"受付済み"}""") { client, received ->
+            assertEquals("pending", client.xImport("test-session-123456", start = true).status)
+            assertTrue(received().first.startsWith("POST /registration/test-session-123456/import HTTP/1.1"))
         }
-        updateServer(200, """{"status":"ready","summary":"音楽が好きです。","post_count":3}""") { client, received ->
-            assertEquals("音楽が好きです。", client.xSummary("test-session-123456").summary)
-            assertTrue(received().first.startsWith("GET /registration/test-session-123456/summary HTTP/1.1"))
+        updateServer(200, """{"status":"ready","fetched_count":20,"analyzed_count":18,"registered_count":3}""") { client, received ->
+            val result = client.xImport("test-session-123456")
+            assertEquals(20, result.fetchedCount)
+            assertEquals(18, result.analyzedCount)
+            assertEquals(3, result.registeredCount)
+            assertTrue(received().first.startsWith("GET /registration/test-session-123456/import HTTP/1.1"))
         }
-        updateServer(200, """{"status":"ready","summary":""}""") { client, received ->
-            assertThrows(IllegalStateException::class.java) { client.xSummary("test-session-123456") }; received()
+        updateServer(200, """{"status":"unknown"}""") { client, received ->
+            assertThrows(IllegalStateException::class.java) { client.xImport("test-session-123456") }; received()
         }
     }
 }

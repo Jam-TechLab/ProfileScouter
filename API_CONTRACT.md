@@ -1,6 +1,6 @@
 # ProfileScouter 認識API v1
 
-## 人物登録API（2026-12-11 新DB・X連携に更新）
+## 人物登録API（2026-12-18 最新DB・登録後のX投稿取り込みに更新）
 
 サイトの入力・3方向撮影をComposeへ移管する。特徴量抽出とDB保存はPCで実行。
 登録・認識・履歴・X連携は「設定 → PCに接続」の同じベースURLを使う。
@@ -45,28 +45,30 @@ HTML・不正JSON・不正IDは成功扱いしない。自動リトライやリ�
 既存の端末内仮登録データは自動送信・移行・削除しない。今回の画面は新規登録専用で、
 PC側データの編集・削除やフォロー認可は未対応。
 
-### X認証とプロフィール案
+### X認証と登録後の投稿取り込み
 
 1. `POST /registration/start?client=android` → `{"success":true,"registration_id":"..."}` 。登録IDは16〜128字の英数字・ハイフン・アンダースコア。
 2. 外部ブラウザで `GET /x/login?registration_id=...` 。PCがOAuth 2.0 PKCE/S256とstateを管理。
-3. PCの `/x/callback` で認証後、固定の `profilescouter://x/callback?registration_id=...` へ303で戻す。認証キャンセル・失敗時も、検証済みstateがあれば戻す。任意の復帰URLは受けない。
+3. PCの `/x/callback` で認証後、固定の `profilescouter://x/callback?registration_id=...` へ303で戻す。キャンセルもstateを検証してから戻す。トークン交換やユーザー取得でPCがエラーになった場合はブラウザに残るため、手動でアプリへ戻って確認する。任意の復帰URLは受けない。
 4. Androidは開始したIDと照合し `GET /registration/{id}/status` を取得。status、x_authenticated、userの3つで確認する。ブラウザからの復帰自体を成功とは扱わない。
-5. `POST /registration/{id}/summary` で作成開始、`GET /registration/{id}/summary` で2秒ごとに確認。1リクエストは15秒、待機は最大15分。重複POSTで同じ処理を増やさない。
+5. Xの名前・自己紹介を確認し、3写真と `POST /register` を送る。
+6. 登録成功後に `POST /registration/{id}/import` で投稿取り込みを依頼し、`GET /registration/{id}/import` で2秒ごとに確認。1リクエストは15秒、結果の確認は最大15分。同じ登録IDへの重複POSTでは再実行しない。待機画面を閉じてもPCの処理は続く。
 
 ```json
 {"registration_id":"...","status":"x_authenticated","x_authenticated":true,"user":{"id":"42","username":"sample","name":"表示名","description":"自己紹介"}}
 ```
 
 ```json
-{"status":"ready","summary":"プロフィール案の本文","post_count":5,"message":""}
+{"status":"ready","fetched_count":20,"analyzed_count":18,"registered_count":3,"message":"投稿の取り込みが完了しました。"}
 ```
 
-要約の状態はpending/ready/unavailable/error。pending時はsummary:null。ready以外を案として反映しない。
-自己紹介と直近20件までの本人投稿を使い、返信・リポストは除く。100〜200字程度を指示するが、情報が少なければ短くする。
-投稿なし・取得失敗・要約失敗は手入力で継続可。X認証の必須条件は維持する。
-作成済み案はセッションに保持し、本人が確認して登録するまでDBへ書かない。Xの案と会話要約を混同しない。
-PC側の登録セッション30分、OAuth state10分。再起動や複数worker間でセッションは共有されないため、単一workerで実行。
-元の新zipに自動復帰・投稿取得・要約APIはないため、PC側拡張の反映が必要。
+状態はpending/fetching/analyzing/ready/unavailable/error。投稿なしはunavailable、一部失敗もerrorとし、既に保存された件数は維持する。
+登録前のプロフィール案生成は使用しない。直近20件までの本人投稿を取得し、返信・リポストを除く。解析・保存はDB担当の既存処理を利用する。
+registered_countは保存した候補を含む件数で、全件が表示対象とは限らない。DB担当の信頼度・承認ルールを維持する。
+投稿取得・解析の失敗や確認の時間切れは、成功済みの顔・プロフィール登録を取り消さない。再登録もしない。
+登録・OAuth stateの期限は最新版の10分。取り込み状態は登録セッション内に保持し、PC再起動で失われるため単一workerで実行。
+元zipに投稿取得・解析はあるが、自動復帰と非同期取り込みAPIはないため接続用変更が必要。
+共有されたprofile_analyzer.pyではanalyze_postが未定義のため、現状は投稿取得後に解析不足のエラーを返す。担当者の関数を追加するまで解析成功とは扱わない。
 
 ---
 
