@@ -528,7 +528,7 @@ internal fun SpatialScouter(modifier: Modifier = Modifier, showFaceBoxes: Boolea
                 }
                 if (failure != null || pipeline.status.startsWith("認識エラー")) Text(
                     failure ?: "認識できません。PC接続を確認してください",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     maxLines = 2)
                 if (conversations.recordingName == null && conversations.status !in listOf("会話録音は停止中", "録音待機")) {
                     Text(conversations.recordingLabel, style = MaterialTheme.typography.bodySmall,

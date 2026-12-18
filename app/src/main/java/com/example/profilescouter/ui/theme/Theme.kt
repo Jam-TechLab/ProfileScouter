@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-// Light neutral surfaces with one restrained blue accent, shared by all screens.
+// 青は進行・選択、無彩色は読む内容と待機、赤系は注意を向ける状態に使う。
+// 録音中は停止ボタンと文言、エラーは通知面と原因の文言で区別し、色だけに頼らない。
+// 書体・配色・角丸はこのテーマから共有し、画面ごとに装飾色を足さない。
 private val ScouterColors = lightColorScheme(
     primary = Color(0xFF3D5F93), onPrimary = Color.White,
     primaryContainer = Color(0xFFE3ECFA), onPrimaryContainer = Color(0xFF213F69),

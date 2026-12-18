@@ -44,6 +44,12 @@ Generic controls can be shared; the main screen and hierarchy must serve this pr
 ## Screens
 
 - Navigation: Camera / People / Settings are separate top-level destinations.
+  On first use, offer registration by default before the camera. If the PC address
+  is missing, connect first and continue to registration only after a successful
+  check. Provide "Set up later" on connection and "Register later" on registration.
+  Both explicit skip and completion lead to Camera and end the first-use prompt;
+  later launches open Camera. Existing registered users keep their usual start.
+  A deferred profile remains reachable from the explicit People registration entry.
   Profiles, including your own, belong under People. Settings contains connection,
   recording duration and camera display preferences. No address fields in profile forms.
   PC connection opens as a normal detail page with a back arrow, matching the
@@ -108,8 +114,10 @@ remain tied to this product's encounter workflow.
 
 ## Registration: color, shape and type roles
 
-- Blue indicates primary progress/actions and selection. Red is reserved for errors;
-  error text explains the cause and a next action. Completion uses a check and text
+- Blue indicates primary progress/actions and selection. Neutral surfaces and text
+  carry readable content and waiting states. Red signals attention: active recording
+  uses a stop button and recording label; errors use a notice/cause and next action.
+  Never communicate their different meanings by hue alone. Completion uses a check and text
   rather than adding another color. Loading uses progress and a short message.
 - Bordered text fields identify editable content. Bordered photo tiles identify
   tappable capture areas. Read-only profile review is open text and a face photo,
@@ -122,6 +130,12 @@ remain tied to this product's encounter workflow.
   concern opaque specified surfaces, not a device/vision-simulation validation.
 - Completion has a check and a short outcome. Omit DB configuration and other
   implementation explanations from the success screen.
+
+First-use validation on a device: an unconfigured/unregistered install should open
+PC connection; successful connection should continue to X registration; "Register
+later" should reach Camera and not recur on restart. Registered users and returning
+X callbacks must retain their normal routes. Back from an in-progress registration
+must preserve the existing discard confirmation. These routes still need device review.
 
 ## Validation
 

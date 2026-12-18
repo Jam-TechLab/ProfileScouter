@@ -20,7 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.*
 
 @Composable
-internal fun ConnectionPanel(onDismiss: () -> Unit) {
+internal fun ConnectionPanel(initialSetup: Boolean = false, onConnected: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val preferences = LocalContext.current.getSharedPreferences("server_connection", 0)
     var url by remember { mutableStateOf(preferences.getString("base_url", "").orEmpty()
         .removePrefix("http://").let { if (preferences.getString("base_url", "").orEmpty().startsWith("https://"))
@@ -61,7 +61,7 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
         }
     }
 
-    ScouterPage("PCに接続", "顔認識・プロフィール登録・会話履歴の接続先", onBack = onDismiss,
+    ScouterPage("PCに接続", if (initialSetup) "PCへ接続して、プロフィール登録へ進みます。" else "顔認識・プロフィール登録・会話履歴の接続先", onBack = onDismiss,
         backEnabled = !busy) {
                 OutlinedTextField(value = url, onValueChange = { url = it }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
@@ -75,9 +75,12 @@ internal fun ConnectionPanel(onDismiss: () -> Unit) {
                         val base = saveSettings()
                         val response = withContext(Dispatchers.IO) { RecognitionRepository(base, healthPath, imagePath).health() }
                         healthResponse = response
+                        onConnected?.invoke()
                         "接続できました。AR画面でPC認識を使用できます。"
                     }
-                }) { Text("保存して接続を確認") }
+                }) { Text(if (initialSetup) "接続して次へ" else "保存して接続を確認") }
+                if (initialSetup) TextButton(enabled = !busy, onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()) { Text("あとで設定") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 ScouterNotice(result, isError = failed)
                 TextButton(enabled = !busy, onClick = { details = !details }) {

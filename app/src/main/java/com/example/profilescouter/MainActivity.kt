@@ -1,5 +1,5 @@
 /*
- * カメラ・会った人・設定の3画面と、人物プロフィールの画面遷移を管理する。
+ * 初回の接続・任意の登録と、カメラ・会った人・設定の画面遷移を管理する。
  */
 package com.example.profilescouter
 
@@ -72,11 +72,21 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val display = remember { context.getSharedPreferences("scouter_display", 0) }
+    val setup = remember { context.getSharedPreferences("first_use", 0) }
+    val ownProfile = remember { context.getSharedPreferences("own_profile", 0) }
+    val connection = remember { context.getSharedPreferences("server_connection", 0) }
+    var firstUse by rememberSaveable { mutableStateOf(!setup.getBoolean("finished", false) &&
+        ownProfile.getLong("person_id", 0) <= 0) }
+    val needsConnection = connection.getString("base_url", "").isNullOrBlank()
     var showBoxes by rememberSaveable { mutableStateOf(display.getBoolean("boxes", false)) }
     var analysisEnabled by rememberSaveable { mutableStateOf(display.getBoolean("analysis", true)) }
     var screen by rememberSaveable { mutableStateOf(if (xReturned) Screen.PEOPLE else Screen.CAMERA) }
-    var showConnection by rememberSaveable { mutableStateOf(false) }
-    var showProfile by rememberSaveable { mutableStateOf(xReturned) }
+    var showConnection by rememberSaveable { mutableStateOf(firstUse && needsConnection && !xReturned) }
+    var showProfile by rememberSaveable { mutableStateOf(xReturned || (firstUse && !needsConnection)) }
+    fun finishFirstUse() {
+        setup.edit().putBoolean("finished", true).apply()
+        firstUse = false; showConnection = false; showProfile = false; screen = Screen.CAMERA
+    }
     LaunchedEffect(xReturned) {
         if (xReturned) { screen = Screen.PEOPLE; showProfile = true; onReturnHandled() }
     }
@@ -93,11 +103,15 @@ private fun ScouterScreen(conversations: ConversationViewModel, xReturned: Boole
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     if (showProfile) {
-        OwnProfileScreen(onClose = { showProfile = false })
+        OwnProfileScreen(initialSetup = firstUse, onClose = {
+            if (firstUse) finishFirstUse() else showProfile = false
+        })
         return
     }
     if (showConnection) {
-        ConnectionPanel(onDismiss = { showConnection = false })
+        ConnectionPanel(initialSetup = firstUse,
+            onConnected = if (firstUse) ({ showConnection = false; showProfile = true }) else null,
+            onDismiss = { if (firstUse) finishFirstUse() else showConnection = false })
         return
     }
     BackHandler(enabled = screen != Screen.CAMERA) { screen = Screen.CAMERA }

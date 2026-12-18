@@ -48,7 +48,7 @@ import java.io.File
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-internal fun OwnProfileScreen(onClose: () -> Unit) {
+internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     val model = remember(context) { ViewModelProvider(context as ComponentActivity)[RegistrationViewModel::class.java] }
     val preferences = remember { context.getSharedPreferences("server_connection", 0) }
@@ -158,7 +158,11 @@ internal fun OwnProfileScreen(onClose: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             TopAppBar(title = { Text(if (state is RegistrationState.Done) "保存完了" else if (personId != null) "自分のプロフィール" else "プロフィール登録") },
-                navigationIcon = { ScouterIconButton(R.drawable.ic_back, "戻る", enabled = !busy, onClick = ::back) })
+                navigationIcon = { ScouterIconButton(R.drawable.ic_back, "戻る", enabled = !busy, onClick = ::back) },
+                actions = {
+                    if (initialSetup && state !is RegistrationState.Done)
+                        TextButton(enabled = !busy, onClick = ::close) { Text("あとで登録") }
+                })
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = ScouterSpace.lg),
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
                 if (editing && state !is RegistrationState.Done) RegistrationProgress(
