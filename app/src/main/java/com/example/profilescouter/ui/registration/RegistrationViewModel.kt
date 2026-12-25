@@ -1,5 +1,5 @@
 /*
- * X認証・プロフィール登録と、登録後の投稿取り込みの状態を分けて保持する。
+ * X連携の有無を選べるプロフィール登録と、登録後の投稿取り込みの状態を保持する。
  * 画面回転による重複送信を防ぎ、長い解析はPCへ依頼して結果だけを照会する。
  */
 package com.example.profilescouter.ui.registration
@@ -39,6 +39,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
         private set
     var xSessionId: String? by mutableStateOf(null); private set
     var xUser: XAccount? by mutableStateOf(null); private set
+    var xSkipped: Boolean by mutableStateOf(false); private set
     var xProgressMessage: String? by mutableStateOf(null); private set
     val xBusy: Boolean get() = xProgressMessage != null
     var xError: String? by mutableStateOf(null); private set
@@ -52,6 +53,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
 
     fun beginX(openBrowser: (String) -> Unit) {
         if (xBusy || state == RegistrationState.Sending) return
+        xSkipped = false
         xProgressMessage = "Xの認証ページを開いています…"
         xError = null; xUser = null; xSessionId = null
         viewModelScope.launch {
@@ -68,11 +70,19 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
     }
 
     fun acceptXReturn(id: String?) {
+        if (xSkipped) return
         if (id == null || id != xSessionId) {
             xError = "この登録のX認証を確認できません。もう一度Xと連携してください"
             return
         }
         refreshX()
+    }
+
+    fun skipX() {
+        if (xBusy || state == RegistrationState.Sending || state is RegistrationState.Done) return
+        xSkipped = true
+        xSessionId = null; xUser = null; xError = null; xImport = null
+        xServer = ""
     }
 
     fun refreshX() {
@@ -122,7 +132,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
 
     fun reset() {
         if (state == RegistrationState.Sending) return
-        xSessionId = null; xUser = null; xError = null
+        xSessionId = null; xUser = null; xError = null; xSkipped = false
         state = RegistrationState.Ready
     }
 
@@ -136,22 +146,27 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
         state = RegistrationState.Sending
         viewModelScope.launch {
             try {
-                if (personId == null) check(xAuthenticated && xServer == normalizeServerUrl(base)) { "先にXと連携してください" }
+                if (personId == null) check(xSkipped || (xAuthenticated && xServer == normalizeServerUrl(base))) {
+                    "X連携を完了するか、スキップしてください"
+                }
                 val id = withContext(Dispatchers.IO) {
                     val repository = RegistrationRepository(base)
                     val registeredId = if (personId != null) {
                         repository.update(personId, name, department, description); personId
                     } else {
                         val photos = FaceDirection.entries.associateWith { File(paths[it.ordinal]).readBytes() }
-                        repository.register(name, department, description, photos, requireNotNull(xSessionId))
+                        repository.register(name, department, description, photos, if (xSkipped) null else requireNotNull(xSessionId))
                     }
                     val context = getApplication<Application>()
                     context.getSharedPreferences("own_profile", 0).edit().putLong("person_id", registeredId)
                         .putString("name", name.trim()).putString("department", department.trim())
                         .putString("description", description.trim()).apply()
-                    if (personId == null) xUser?.let { account ->
-                        context.getSharedPreferences("own_profile", 0).edit().putString("x_id", account.id)
-                            .putString("x_username", account.username).apply()
+                    if (personId == null) {
+                        val editor = context.getSharedPreferences("own_profile", 0).edit()
+                        val account = xUser
+                        if (account != null) editor.putString("x_id", account.id).putString("x_username", account.username)
+                        else editor.remove("x_id").remove("x_username")
+                        editor.apply()
                     }
                     if (personId == null) runCatching {
                         File(paths[FaceDirection.FRONT.ordinal]).copyTo(File(context.noBackupFilesDir, "own-profile.jpg"), overwrite = true)
@@ -161,7 +176,7 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
                     registeredId
                 }
                 state = RegistrationState.Done(id)
-                if (personId == null) importXPosts()
+                if (personId == null && !xSkipped) importXPosts()
             } catch (exception: CancellationException) { throw exception }
             catch (exception: Exception) {
                 val message = when (exception) {

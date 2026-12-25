@@ -71,7 +71,7 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
     var confirmRetry by remember { mutableStateOf(false) }
     val state = model.state
     val busy = preparing || state == RegistrationState.Sending || model.xBusy
-    val needsX = personId == null && !model.xAuthenticated
+    val needsX = personId == null && !model.xAuthenticated && !model.xSkipped
     val scroll = rememberScrollState()
     LaunchedEffect(step, needsX, editing) { scroll.scrollTo(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -142,7 +142,7 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
         validateRegistration(name, department, description)
         require(address.isNotBlank()) { "「設定 → PCに接続」で接続先を指定してください" }
         normalizeServerUrl(address)
-        if (personId == null) require(model.xAuthenticated) { "先にXと連携してください" }
+        if (personId == null) require(model.xAuthenticated || model.xSkipped) { "X連携を完了するか、スキップしてください" }
         if (personId == null && requirePhotos) require(photos.all { it.isNotEmpty() && File(it).isFile }) { "3方向の写真を撮影してください" }
     }
     fun submit() {
@@ -166,8 +166,9 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = ScouterSpace.lg),
                 verticalArrangement = Arrangement.spacedBy(ScouterSpace.lg)) {
                 if (editing && state !is RegistrationState.Done) RegistrationProgress(
-                    if (personId == null) listOf("X連携", "プロフィール", "顔写真", "確認") else listOf("プロフィール", "確認"),
-                    if (personId == null) { if (needsX) 0 else step + 1 } else if (step == 0) 0 else 1)
+                    if (personId == null && !model.xSkipped) listOf("X連携（任意）", "プロフィール", "顔写真", "確認")
+                    else if (personId == null) listOf("プロフィール", "顔写真", "確認") else listOf("プロフィール", "確認"),
+                    if (personId == null) { if (needsX) 0 else if (model.xSkipped) step else step + 1 } else if (step == 0) 0 else 1)
                 if (personId != null && !editing) {
                     ProfileReview(name, department, description,
                         ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty())
@@ -181,11 +182,17 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
                     model.xImport?.let { XImportProgress(it) }
                 } else if (needsX) {
                     XRegistrationSection(model, ::beginX, onApply = { _, _ -> })
+                    OutlinedButton(enabled = !busy, onClick = { model.skipX(); error = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("X連携せずに登録")
+                    }
                 } else {
                     if (step == 0) {
-                        if (personId == null) XRegistrationSection(model, ::beginX, onApply = { xName, xBio ->
+                        if (personId == null && !model.xSkipped) XRegistrationSection(model, ::beginX, onApply = { xName, xBio ->
                             name = xName.take(100); description = xBio.take(1000)
                         })
+                        if (personId == null && model.xSkipped) TextButton(enabled = !busy, onClick = ::beginX) {
+                            Text("Xと連携する（任意）")
+                        }
                         OutlinedTextField(name, { if (it.length <= 100) name = it }, enabled = !busy, singleLine = true,
                             label = { Text("名前（必須）") },
                             supportingText = if (name.length >= 90) ({ Text("${name.length}/100") }) else null,

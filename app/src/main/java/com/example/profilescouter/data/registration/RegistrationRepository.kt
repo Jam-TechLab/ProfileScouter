@@ -100,8 +100,8 @@ internal class RegistrationRepository(baseUrl: String) {
     }
 
     fun register(name: String, department: String, description: String,
-        photos: Map<FaceDirection, ByteArray>, registrationId: String): Long {
-        require(validRegistrationSession(registrationId)) { "先にXと連携してください" }
+        photos: Map<FaceDirection, ByteArray>, registrationId: String? = null): Long {
+        require(registrationId == null || validRegistrationSession(registrationId)) { "Xの認証情報を確認できません" }
         validateRegistration(name, department, description)
         require(FaceDirection.entries.all { photos[it]?.isNotEmpty() == true }) { "3方向の写真を撮影してください" }
         val boundary = "ScouterRegistration-${UUID.randomUUID()}"
@@ -150,9 +150,11 @@ private fun java.io.Reader.readTextLimited(): String {
 }
 
 internal fun registrationParts(boundary: String, name: String, department: String,
-    description: String, photos: Map<FaceDirection, ByteArray>, registrationId: String): List<ByteArray> = buildList {
+    description: String, photos: Map<FaceDirection, ByteArray>, registrationId: String?): List<ByteArray> = buildList {
     fun text(value: String) = value.toByteArray(Charsets.UTF_8)
-    mapOf("name" to name.trim(), "affiliation" to department.trim(), "bio" to description.trim(), "registration_id" to registrationId)
+    val fields = linkedMapOf("name" to name.trim(), "affiliation" to department.trim(), "bio" to description.trim())
+    if (registrationId != null) fields["registration_id"] = registrationId
+    fields
         .forEach { (field, value) ->
             add(text("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"\r\n\r\n$value\r\n"))
         }

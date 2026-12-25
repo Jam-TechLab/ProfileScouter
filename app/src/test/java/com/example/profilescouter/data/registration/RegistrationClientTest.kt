@@ -17,6 +17,18 @@ import org.junit.Test
 import org.json.JSONObject
 
 class RegistrationClientTest {
+    @Test fun registersWithoutXSessionAndWithEmptyOptionalFields() {
+        updateServer(201, """{"success":true,"person_id":124}""") { client, received ->
+            val photos = FaceDirection.entries.associateWith { "JPEG-${it.name}".toByteArray() }
+            assertEquals(124L, client.register(" 名前 ", "", "", photos))
+            val (headers, body) = received()
+            assertTrue(headers.startsWith("POST /register HTTP/1.1"))
+            assertFalse(body.contains("registration_id"))
+            assertTrue(body.contains("name=\"name\"\r\n\r\n名前\r\n"))
+            FaceDirection.entries.forEach { assertTrue(body.contains("name=\"${it.field}\"")) }
+        }
+    }
+
     @Test fun updatesExistingPersonWithoutRegisteringAgain() {
         updateServer(200, """{"updated":true,"person_id":123}""") { client, received ->
             client.update(123, " 名前 ", "所属", "自己紹介")
