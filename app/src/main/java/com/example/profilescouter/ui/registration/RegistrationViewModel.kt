@@ -4,6 +4,7 @@
  */
 package com.example.profilescouter.ui.registration
 
+import com.example.profilescouter.data.conversation.ConversationClient
 import com.example.profilescouter.data.registration.RegistrationRejected
 import com.example.profilescouter.data.registration.RegistrationRepository
 import com.example.profilescouter.model.FaceDirection
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -46,6 +48,25 @@ internal class RegistrationViewModel(application: Application) : AndroidViewMode
     var xImport: XImportStatus? by mutableStateOf(null); private set
     private var xServer = ""
     private var importJob: Job? = null
+    var ownConversationSummary: String? by mutableStateOf(null); private set
+    var ownConversationError: String? by mutableStateOf(null); private set
+    var ownConversationLoading by mutableStateOf(false); private set
+    private var ownConversationJob: Job? = null
+
+    /** 登録時の自己紹介を保持しつつ、DBに保存された自分の最新会話を取得する。 */
+    fun refreshOwnConversation(personId: Long) {
+        ownConversationJob?.cancel()
+        ownConversationSummary = null; ownConversationError = null; ownConversationLoading = true
+        ownConversationJob = viewModelScope.launch {
+            try {
+                val server = configuredServer()
+                val page = withContext(Dispatchers.IO) { ConversationClient(server).history(personId, limit = 1) }
+                ownConversationSummary = page.entries.firstOrNull()?.summary
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { ownConversationError = "前回の会話を取得できませんでした：${error.message}" }
+            finally { if (kotlinx.coroutines.currentCoroutineContext().isActive) ownConversationLoading = false }
+        }
+    }
     val xAuthenticated: Boolean get() = xUser != null && xSessionId != null
 
     private fun configuredServer() = normalizeServerUrl(getApplication<Application>()

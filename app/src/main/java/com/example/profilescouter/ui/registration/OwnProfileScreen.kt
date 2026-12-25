@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +44,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -75,6 +77,11 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
     val scroll = rememberScrollState()
     LaunchedEffect(step, needsX, editing) { scroll.scrollTo(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, personId, address, editing) {
+        if (personId != null && !editing) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            model.refreshOwnConversation(personId)
+        }
+    }
     DisposableEffect(lifecycleOwner, model) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && model.xUser == null) model.refreshX()
@@ -173,6 +180,14 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
                     ProfileReview(name, department, description,
                         ownProfile.getString("photo_path", File(context.noBackupFilesDir, "own-profile.jpg").path).orEmpty())
                     ownProfile.getString("x_username", null)?.let { Text("X：@$it", style = MaterialTheme.typography.bodyMedium) }
+                    if (model.ownConversationLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    model.ownConversationSummary?.let { summary ->
+                        Column(verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
+                            Text("前回の会話", style = MaterialTheme.typography.titleMedium)
+                            Text(summary, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    model.ownConversationError?.let { ScouterNotice(it, isError = true) }
                     model.xImport?.let { XImportProgress(it) }
                 } else if (state is RegistrationState.Done) {
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(40.dp),
@@ -283,7 +298,7 @@ internal fun OwnProfileScreen(initialSetup: Boolean = false, onClose: () -> Unit
 
 @Composable
 internal fun RegistrationPhotoPreview(path: String, label: String,
-    modifier: Modifier = Modifier.fillMaxWidth().height(150.dp)) {
+    modifier: Modifier = Modifier.fillMaxWidth().height(150.dp), mirrored: Boolean = false) {
     val bitmap by produceState<Bitmap?>(null, path) {
         value = null
         value = if (path.isEmpty()) null else withContext(Dispatchers.IO) { runCatching { readRegistrationPhoto(File(path)) }.getOrNull() }
@@ -291,7 +306,8 @@ internal fun RegistrationPhotoPreview(path: String, label: String,
     val current = bitmap
     // 画面切替後も描画側が参照する場合がある。表示用BitmapはGCで解放する。
     if (current != null) Image(current.asImageBitmap(), "$label の撮影画像",
-        modifier, contentScale = ContentScale.Fit)
+        // 確認表示だけを鏡像にする。保存・送信する写真は反転しない。
+        modifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f }, contentScale = ContentScale.Fit)
     else Box(modifier, contentAlignment = Alignment.Center) {
         if (path.isEmpty()) Icon(painterResource(R.drawable.ic_face), contentDescription = null,
             modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -340,7 +356,8 @@ private fun RegistrationPhotoTile(direction: FaceDirection, path: String, modifi
         Column(Modifier.padding(ScouterSpace.sm), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ScouterSpace.sm)) {
             if (path.isEmpty()) FaceDirectionCue(direction, Modifier.fillMaxWidth().aspectRatio(0.8f))
-            else RegistrationPhotoPreview(path, direction.label, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            else RegistrationPhotoPreview(path, direction.label, Modifier.fillMaxWidth().aspectRatio(0.8f),
+                mirrored = direction != FaceDirection.FRONT)
             Text(title, style = MaterialTheme.typography.bodyMedium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ScouterSpace.xs)) {
                 Icon(painterResource(if (path.isNotEmpty()) R.drawable.ic_check else R.drawable.ic_nav_camera),
